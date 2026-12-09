@@ -16,7 +16,8 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
-from sqlalchemy import text
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from config import CPCB_PROXY_URL, STATIONS
 from db import get_engine, init_schema, log_run, upsert_dataframe
@@ -25,6 +26,7 @@ REPORT_URL = "https://airquality.cpcb.gov.in/cpcb-common-report/api/excel/export
 REPORT_PROXY_PATH = "/cpcb-common-report/api/excel/export"
 SOURCE = "cpcb-report"
 HISTORY_DAYS = 44  # date delta; includes 45 calendar days counting today
+REPORT_RETRY_STATUSES = (429, 500, 502, 503, 504, 520, 521, 522, 523, 524)
 IST = ZoneInfo("Asia/Kolkata")
 XML_NS = {"a": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
@@ -191,43 +193,6 @@ def _request_station_report(session, station, report_id, report_name, start, end
     return frame
 
 
-def _has_fresh_database_history(engine, now):
-    """Allow forecast rebuilds to use a recent complete backfill if CPCB is down.
-
-    This does not relax feature quality checks: it only skips another network
-    fetch when all configured stations already have a fresh 45-day history and
-    enough recent PM2.5/PM10 observations. The downstream feature gate still
-    decides whether the exported forecast inputs are usable.
-    """
-    fresh_cutoff = now.astimezone(timezone.utc) - timedelta(hours=24)
-    coverage_cutoff = now.astimezone(timezone.utc) - timedelta(hours=48)
-    history_cutoff = now.astimezone(timezone.utc) - timedelta(days=HISTORY_DAYS + 1)
-    query = text(
-        "SELECT station, MAX(observed_at) AS latest_at, "
-        "COUNT(*) FILTER (WHERE observed_at >= :history_cutoff) AS history_rows, "
-        "COUNT(*) FILTER (WHERE pollutant = 'PM25' AND observed_at >= :coverage_cutoff) AS pm25_recent, "
-        "COUNT(*) FILTER (WHERE pollutant = 'PM10' AND observed_at >= :coverage_cutoff) AS pm10_recent "
-        "FROM cpcb_hourly WHERE source = :source AND value_avg IS NOT NULL "
-        "AND observed_at >= :history_cutoff GROUP BY station"
-    )
-    with engine.connect() as conn:
-        rows = conn.execute(query, {
-            "source": SOURCE,
-            "history_cutoff": history_cutoff,
-            "coverage_cutoff": coverage_cutoff,
-        }).mappings().all()
-    by_station = {row["station"]: row for row in rows}
-    for station in STATIONS:
-        row = by_station.get(station)
-        if (row is None
-                or row["latest_at"] < fresh_cutoff
-                or row["history_rows"] < 3000
-                or row["pm25_recent"] < 18
-                or row["pm10_recent"] < 18):
-            return False
-    return True
-
-
 def main():
     started_at = datetime.now(timezone.utc)
     now = datetime.now(IST)
@@ -236,6 +201,21 @@ def main():
     frames = []
     failures = []
     session = requests.Session()
+    # The report export is a read-only POST. Retry transient edge failures
+    # (including Cloudflare 522) and transport errors before marking a station
+    # unavailable. Three retries means at most four attempts per station.
+    retry = Retry(
+        total=3,
+        connect=3,
+        read=3,
+        status=3,
+        backoff_factor=1.0,
+        status_forcelist=REPORT_RETRY_STATUSES,
+        allowed_methods=frozenset({"POST"}),
+        respect_retry_after_header=True,
+        raise_on_status=False,
+    )
+    session.mount("https://", HTTPAdapter(max_retries=retry))
 
     for station, config in STATIONS.items():
         try:
@@ -255,22 +235,21 @@ def main():
 
     engine = get_engine()
     try:
+        init_schema(engine)
         if frames:
             data = pd.concat(frames, ignore_index=True).drop_duplicates(
                 subset=PRIMARY_KEY, keep="last"
             )
-            init_schema(engine)
             written = upsert_dataframe(engine, "cpcb_hourly", data, pk_cols=PRIMARY_KEY)
         else:
             written = 0
-        used_existing_history = bool(failures) and _has_fresh_database_history(engine, now)
         finished_at = datetime.now(timezone.utc)
-        status = "ok" if not failures or used_existing_history else "failed"
-        if failures and used_existing_history:
-            message = ("CPCB report fetch unavailable; using fresh existing CPCB report history. "
-                       + "; ".join(failures))
+        status = "failed" if failures else "ok"
+        if failures and written:
+            message = f"Partial CPCB report fetch; upserted {written} rows. " + "; ".join(failures)
         elif failures:
-            message = "; ".join(failures)
+            message = ("CPCB report endpoint unavailable; no new CPCB rows were fetched. "
+                       + "; ".join(failures))
         else:
             message = f"Fetched rolling {HISTORY_DAYS + 1}-day CPCB report window"
         log_run(engine, "cpcb_recent_report", started_at, finished_at, written, status, message)
@@ -278,11 +257,15 @@ def main():
         engine.dispose()
 
     if failures:
-        if used_existing_history:
-            print("CPCB report endpoint unavailable; existing fresh 45-day database history is usable. "
-                  "The feature-quality step will still validate the forecast inputs.")
+        print(f"WARNING: {len(failures)} station report(s) failed after retries.")
+        if written:
+            print("Successful station rows were saved; continuing so downstream feature-quality "
+                  "checks can decide whether the data is sufficient.")
         else:
-            raise RuntimeError("CPCB recent-history backfill failed: " + "; ".join(failures))
+            print("No new CPCB rows were available; continuing so downstream freshness and "
+                  "feature-quality checks can stop an unsafe forecast.")
+        for failure in failures:
+            print(f"  - {failure}")
     print(f"cpcb_hourly: upserted {written} rolling-window CPCB report rows")
 
 
