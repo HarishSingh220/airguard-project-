@@ -48,13 +48,49 @@ export default {
     }
     const upstreamUrl = new URL(incoming.pathname + incoming.search, upstream);
 
+    // Preserve the old snapshot relay's request shape. Forwarding the entire
+    // incoming Request also forwards headers added for the workers.dev hop;
+    // the old Worker deliberately sent only Accept to data.gov.in.
+    const headers = new Headers({
+      // Match the previous GET-only Worker exactly; the report caller requests
+      // the XLSX response explicitly.
+      Accept: request.method === "GET"
+        ? "application/json"
+        : (request.headers.get("Accept") || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    });
+    let body;
+    if (request.method === "POST") {
+      headers.set("Content-Type", request.headers.get("Content-Type") || "application/json");
+      // Buffer the small JSON report request once so a retry can safely reuse it.
+      body = await request.arrayBuffer();
+    }
+
+    const retryableStatuses = new Set([500, 502, 503, 504, 520, 521, 522, 523, 524]);
     let upstreamResponse;
-    try {
-      upstreamResponse = await fetch(new Request(upstreamUrl.toString(), request));
-    } catch (err) {
-      // Surface a transport-level upstream failure as a 502. The caller keeps
-      // its retry policy and logs the specific failure.
-      return new Response(`cpcb_proxy_worker: upstream fetch failed: ${err}`, { status: 502 });
+    let lastError;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        upstreamResponse = await fetch(upstreamUrl.toString(), {
+          method: request.method,
+          headers,
+          ...(body ? { body } : {}),
+        });
+        if (!retryableStatuses.has(upstreamResponse.status) || attempt === 1) break;
+        await upstreamResponse.body?.cancel();
+      } catch (err) {
+        lastError = err;
+        if (attempt === 1) {
+          return new Response(`cpcb_proxy_worker: upstream fetch failed: ${err}`, { status: 502 });
+        }
+      }
+
+      // One short retry helps with transient upstream edge failures without
+      // multiplying the Python client's existing GET retry policy.
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+
+    if (!upstreamResponse) {
+      return new Response(`cpcb_proxy_worker: upstream fetch failed: ${lastError || "unknown error"}`, { status: 502 });
     }
 
     return new Response(upstreamResponse.body, {
