@@ -22,7 +22,11 @@ CAMS_DAILY_CSV = Path("cams_daily_ist.csv")
 
 VARS = ["cams_aod550", "cams_pm25", "cams_pm10", "cams_no2_col", "cams_o3_col_du"]
 MAX_VARS = ["cams_aod550", "cams_pm25", "cams_no2_col"]
-MIN_SAMPLES = 6             # of 8 per day
+# Daily CAMS means remain useful with half of the 3-hourly samples available.
+# This keeps short-lived gaps from discarding an entire daily value (and then
+# also making its next-day change unavailable). The quality check still applies
+# its unchanged 15% live-tail missingness limit to every model feature.
+MIN_SAMPLES = 4             # of 8 per day
 FAMILY = "Aerosol (CAMS)"
 
 
