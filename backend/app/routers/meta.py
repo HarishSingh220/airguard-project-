@@ -15,18 +15,29 @@ import pandas as pd
 from fastapi import APIRouter
 
 from .. import config
-from ..data_loader import file_mtime_iso
+from ..data_loader import (
+    DataSourceUnavailableError,
+    FileNotFoundDataError,
+    forecast_generated_at,
+    forecast_outputs_present,
+    read_forecast_csv,
+)
 
 router = APIRouter(tags=["meta"])
 MAX_FORECAST_ORIGIN_AGE_DAYS = 2
 IST = ZoneInfo("Asia/Kolkata")
 
 
-def _read_csv_safe(path):
-    if not path.exists():
-        return None, f"{path.name} does not exist"
+def _read_csv_safe(path, produced_by=None, parse_dates=None):
     try:
-        df = pd.read_csv(path)
+        if produced_by:
+            df = read_forecast_csv(path, produced_by, parse_dates=parse_dates)
+        else:
+            if not path.exists():
+                return None, f"{path.name} does not exist"
+            df = pd.read_csv(path)
+    except (FileNotFoundDataError, DataSourceUnavailableError) as exc:
+        return None, str(exc)
     except Exception as exc:
         return None, f"{path.name} could not be read: {exc}"
     if df.empty:
@@ -332,9 +343,11 @@ def _check_parameter_files():
 
 
 def _forecast_checks():
-    station_df, station_err = _read_csv_safe(config.STATION_FORECAST_CSV)
-    city_df, city_err = _read_csv_safe(config.CITY_FORECAST_CSV)
-    category_df, category_err = _read_csv_safe(config.CITY_AQI_CATEGORY_CSV)
+    source = "rebuild_forecast.yml (predict_forecast.py)"
+    station_df, station_err = _read_csv_safe(
+        config.STATION_FORECAST_CSV, source, ["forecast_date", "date"])
+    city_df, city_err = _read_csv_safe(config.CITY_FORECAST_CSV, source, ["forecast_date"])
+    category_df, category_err = _read_csv_safe(config.CITY_AQI_CATEGORY_CSV, source, ["forecast_date"])
     errors = [err for err in (station_err, city_err, category_err) if err]
 
     if station_df is None or city_df is None or category_df is None:
@@ -353,7 +366,7 @@ def health():
     is_demo = config.DEMO_DATA_MARKER_JSON.exists()
     structurally_ok, forecast_errors, origin_date = _forecast_checks()
 
-    forecast_generated_at = file_mtime_iso(config.CITY_FORECAST_CSV)
+    generated_at = forecast_generated_at()
     today = datetime.now(IST).date()
     origin_age_days = (today - origin_date).days if origin_date else None
     forecast_fresh = origin_age_days is not None and 0 <= origin_age_days <= MAX_FORECAST_ORIGIN_AGE_DAYS
@@ -385,9 +398,9 @@ def health():
     return {
         "status": status,
         "is_demo_data": is_demo,
-        "outputs_present": config.CITY_FORECAST_CSV.exists(),
+        "outputs_present": forecast_outputs_present(),
         "features_present": config.DAILY_FEATURES_CSV.exists(),
-        "forecast_generated_at": forecast_generated_at,
+        "forecast_generated_at": generated_at,
         "forecast_origin_date": origin_date.isoformat() if origin_date else None,
         "forecast_origin_age_days": origin_age_days,
         "forecast_structurally_valid": structurally_ok,

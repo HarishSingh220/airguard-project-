@@ -54,7 +54,18 @@ crash.
 |---|---|---|
 | `AIRGUARD_REPO_ROOT` | two directories up from this file | Where to find `outputs/`, `features/`, `params/` |
 | `AIRGUARD_CORS_ORIGINS` | `http://localhost:5173` | Comma-separated list of allowed frontend origins |
+| `AIRGUARD_S3_BUCKET` | unset | When set, the API reads forecast CSVs from this private S3 bucket instead of local `outputs/` |
+| `AIRGUARD_FORECAST_PREFIX` | `airguard/forecasts` | Prefix containing `current.json` and immutable forecast run objects |
+| `AIRGUARD_S3_CACHE_SECONDS` | `30` | In-process cache for the manifest and forecast objects |
+| `AWS_REGION` | unset | AWS region for the S3 client when forecast storage is enabled |
 | `DATABASE_URL` | unset | Same Postgres URL the ingestion scripts use; only needed for `/api/ingestion/*` |
+
+When an AWS role is configured, the forecast rebuild publishes the three CSVs
+under a unique run prefix, then updates `current.json` last. The API follows
+that manifest so it cannot mix files from different rebuilds. Without AWS
+credentials, the workflow commits CSVs to the repository and the API reads
+those local files. Leave `AIRGUARD_S3_BUCKET` unset for this mode; it is the
+default for the current AWS account access.
 
 ## Deploying
 

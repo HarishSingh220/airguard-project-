@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlparse
 
+import boto3
 # Load a root-level .env for local developer runs. GitHub Actions and hosted
 # deployments provide environment variables directly, so the file is optional.
 try:
@@ -144,10 +145,10 @@ def init_mlflow(require_remote_artifacts: bool | None = None) -> str:
                 "s3://<bucket>/airguard/mlflow-artifacts. Configure an S3-compatible bucket "
                 "before running the retraining workflow."
             )
-        if not (os.getenv("AWS_ACCESS_KEY_ID") and os.getenv("AWS_SECRET_ACCESS_KEY")):
+        if boto3.Session().get_credentials() is None:
             raise RuntimeError(
-                "GitHub Actions needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or an "
-                "equivalent workload-identity setup) to write MLflow artifacts."
+                "No AWS credentials were found. Configure GitHub OIDC, an AWS runtime role, "
+                "or another boto3 credential provider to write MLflow artifacts."
             )
         if not os.getenv("AWS_DEFAULT_REGION"):
             raise RuntimeError(
@@ -155,16 +156,11 @@ def init_mlflow(require_remote_artifacts: bool | None = None) -> str:
                 "(use 'auto' for Cloudflare R2)."
             )
         endpoint = os.getenv("MLFLOW_S3_ENDPOINT_URL", "").strip()
-        if not endpoint:
-            raise RuntimeError(
-                "Set MLFLOW_S3_ENDPOINT_URL for the configured S3-compatible artifact store. "
-                "For Cloudflare R2 use https://<account-id>.r2.cloudflarestorage.com."
-            )
-        parsed_endpoint = urlparse(endpoint)
-        if parsed_endpoint.scheme not in {"http", "https"} or not parsed_endpoint.netloc:
+        parsed_endpoint = urlparse(endpoint) if endpoint else None
+        if parsed_endpoint and (parsed_endpoint.scheme not in {"http", "https"} or not parsed_endpoint.netloc):
             raise RuntimeError(
                 "MLFLOW_S3_ENDPOINT_URL must be an absolute http(s) endpoint URL, "
-                "for example https://<account-id>.r2.cloudflarestorage.com."
+                "for example https://<account-id>.r2.cloudflarestorage.com. Leave it unset for AWS S3."
             )
 
     if ARTIFACT_URI and not _is_s3_artifact_uri(ARTIFACT_URI):

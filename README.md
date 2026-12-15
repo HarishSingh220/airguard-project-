@@ -64,7 +64,7 @@ Open `http://localhost:5173`; FastAPI docs are at `http://localhost:8000/docs`.
 1. `ingest.yml` — FIRMS, Open-Meteo and CAMS every three hours.
 2. `ingest_cpcb.yml` — CPCB polling every 15 minutes.
 3. `rebuild_forecast.yml` — daily feature/forecast refresh using existing `.joblib` models.
-4. `retrain_model.yml` — daily 30-day due-check; when due, refit with the fixed committed parameter JSONs and log to MLflow.
+4. `retrain_model.yml` — daily 30-day due-check; when due, refit with the fixed committed parameter JSONs and log to MLflow only when an AWS role is configured. Otherwise it reports a skip and keeps using the committed models.
 
 There is no automated hyperparameter-tuning workflow. `tune_parameters_offline.py` is local-only and writes preview candidates under `outputs/parameter_tuning_preview/`; it never overwrites `params/`.
 

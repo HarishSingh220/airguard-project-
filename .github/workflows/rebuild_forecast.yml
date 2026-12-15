@@ -16,9 +16,11 @@ on:
       - "ingestion/cpcb_proxy_worker.js"
       - "ingestion/data_quality_check.py"
       - "ingestion/check_model_artifacts.py"
+      - "ingestion/publish_forecasts_s3.py"
 
 permissions:
   contents: write
+  id-token: write
 
 concurrency:
   group: airguard-production-repository-writes
@@ -77,6 +79,32 @@ jobs:
       - name: Generate forecast using committed joblib models
         if: steps.model_check.outputs.ready == 'true'
         run: python predict_forecast.py
+
+      - name: Authenticate to AWS with GitHub OIDC
+        id: aws_auth
+        if: steps.model_check.outputs.ready == 'true' && vars.AWS_ROLE_TO_ASSUME != ''
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_TO_ASSUME }}
+          aws-region: ap-southeast-2
+          role-session-name: AirGuardForecast-${{ github.run_id }}
+
+      - name: Publish forecasts to private S3 for the API
+        id: s3_publish
+        if: steps.model_check.outputs.ready == 'true' && vars.AWS_ROLE_TO_ASSUME != '' && steps.aws_auth.outcome == 'success'
+        continue-on-error: true
+        env:
+          AIRGUARD_S3_BUCKET: airguard-bucket-2007
+          AIRGUARD_FORECAST_PREFIX: airguard/forecasts
+          AWS_DEFAULT_REGION: ap-southeast-2
+        run: python ingestion/publish_forecasts_s3.py
+
+      - name: Explain repository forecast storage fallback
+        if: steps.model_check.outputs.ready == 'true' && (vars.AWS_ROLE_TO_ASSUME == '' || steps.aws_auth.outcome != 'success' || steps.s3_publish.outcome != 'success')
+        run: |
+          echo "## S3 publishing skipped" >> "$GITHUB_STEP_SUMMARY"
+          echo "Private S3 publishing was unavailable or failed. The forecast files will still be committed to the repository and served from the API checkout. Check the AWS authentication/upload logs if S3 is expected to work." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Explain why forecast generation was skipped
         if: steps.model_check.outputs.ready != 'true'

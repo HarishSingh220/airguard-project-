@@ -35,6 +35,14 @@ ENSEMBLE_WEIGHTS_USED_JSON = OUTPUTS_DIR / "final_ensemble_weights_used.json"
 TRAINED_AT_JSON = MODELS_DIR / "trained_at.json"
 DAILY_FEATURES_CSV = FEATURES_DIR / "daily_features.csv"
 
+# When configured, the API serves forecast CSVs from a private S3 bucket. The
+# daily GitHub rebuild publishes an immutable set of forecast objects and then
+# updates one manifest key, so readers never mix files from different runs.
+FORECAST_S3_BUCKET = os.environ.get("AIRGUARD_S3_BUCKET", "").strip()
+FORECAST_S3_PREFIX = os.environ.get("AIRGUARD_FORECAST_PREFIX", "airguard/forecasts").strip("/")
+FORECAST_S3_MANIFEST_KEY = f"{FORECAST_S3_PREFIX}/current.json" if FORECAST_S3_PREFIX else "current.json"
+FORECAST_S3_CACHE_SECONDS = max(0, int(os.environ.get("AIRGUARD_S3_CACHE_SECONDS", "30")))
+
 # Written by backend/dev/generate_sample_data.py whenever it (re)writes synthetic
 # demo outputs, and deleted by predict_forecast.py only after a real forecast run
 # has finished writing every output file. Its presence means "everything currently

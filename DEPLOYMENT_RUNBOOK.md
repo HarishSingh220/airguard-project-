@@ -8,11 +8,11 @@
 |---|---|---|
 | Source control and automation | GitHub + GitHub Actions | Source of truth, scheduled ingestion, feature rebuilds, forecast generation and retraining gate |
 | Operational database | Existing Neon PostgreSQL project `airguard-aqi`, branch `main` | Historical/live air-quality data, ingestion log and MLflow metadata/registry |
-| MLflow artifact store | Private AWS S3 bucket | Durable model packages and evaluation artifacts |
-| API | Render Web Service | Read-only FastAPI API over the latest committed forecast/feature files, plus optional database-backed ingestion status |
+| MLflow artifact store | Optional private AWS S3 bucket | Durable model packages when AWS role access is configured; retraining pauses without it |
+| API | Render Web Service | Read-only FastAPI API over committed forecast/feature files; private S3 reads are optional |
 | Frontend | Vercel | React/Vite static dashboard |
 
-There is **no separate MLflow server required** for the current design. Training code writes MLflow metadata directly to PostgreSQL and large artifacts to S3. You can run the MLflow UI locally to inspect the shared tracking database. MLflow separates run/registry metadata in its backend store from model and other binary artifacts in its artifact store. See the [MLflow backend-store](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/) and [artifact-store](https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/) documentation.
+There is **no separate MLflow server required** for the current design. When AWS role access is configured, training writes MLflow metadata to PostgreSQL and large artifacts to S3. Without that access, the scheduled retrain is skipped and the daily forecast workflow continues using committed `.joblib` models and repository forecast files. You can run the MLflow UI locally to inspect the shared tracking database. MLflow separates run/registry metadata in its backend store from model and other binary artifacts in its artifact store. See the [MLflow backend-store](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/) and [artifact-store](https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/) documentation.
 
 ---
 
@@ -230,63 +230,26 @@ engine.dispose()
 
 Do not run `migrate_historical.py --yes` again: the audit confirmed data in `station_hourly_hist`, `cams_3h_hist`, `era5_surface_hist`, `era5_pressure6h_hist` and `era5_pressure12h_hist`. Only run that migration against a genuinely new/empty database after verifying the source CSVs and taking a database backup.
 
-## 4. Create AWS S3 storage for MLflow artifacts
+## 4. Current AWS status (optional for deployment)
 
-Use a private, dedicated S3 bucket. This bucket stores MLflow model packages/evaluation artifacts; it is not the AirGuard operational PostgreSQL database and is not the dashboard's static-file store.
+The existing private bucket is `airguard-bucket-2007` in `ap-southeast-2`.
+Its intended prefixes are `airguard/mlflow-artifacts/` and
+`airguard/forecasts/`. The current AWS Free account access does not let you
+create the IAM OIDC identity and role needed by GitHub Actions. Do not create a
+second bucket, add root credentials, or put unverified permanent keys into
+GitHub.
 
-### 4.1 Create the bucket
+The workflows now handle this state: daily forecasts are committed to Git and
+served from the API checkout; scheduled retraining is skipped when
+`AWS_ROLE_TO_ASSUME` is not configured. The API reads private S3 only when
+`AIRGUARD_S3_BUCKET` and authorized runtime credentials are supplied. None of
+these AWS settings are required to deploy the dashboard and API from the
+repository.
 
-In AWS Console:
-
-1. Select the region closest to your workloads, for example `Asia Pacific (Mumbai) – ap-south-1`.
-2. Create a globally unique bucket name such as `airguard-mlflow-prod-<unique-suffix>`.
-3. Keep **Block all public access** enabled.
-4. Enable default server-side encryption (SSE-S3/AES-256, or your approved KMS key).
-5. Do not enable public website hosting or public ACLs.
-
-The S3 service recommends keeping Block Public Access enabled. See [S3 Block Public Access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html).
-
-CLI alternative (after `aws configure` or your approved AWS SSO flow):
-
-```powershell
-aws sts get-caller-identity
-$Bucket = "airguard-mlflow-prod-<unique-suffix>"
-$Region = "ap-south-1"
-aws s3api create-bucket --bucket $Bucket --region $Region `
-  --create-bucket-configuration "LocationConstraint=$Region"
-aws s3api put-public-access-block --bucket $Bucket `
-  --public-access-block-configuration `
-  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-$Encryption = @{ Rules = @(@{ ApplyServerSideEncryptionByDefault = @{ SSEAlgorithm = "AES256" } }) } `
-  | ConvertTo-Json -Depth 5 -Compress
-aws s3api put-bucket-encryption --bucket $Bucket `
-  --server-side-encryption-configuration $Encryption
-```
-
-If the bucket already exists, do not create another one; verify its region, privacy and encryption instead.
-
-### 4.2 Create a restricted IAM identity
-
-Create an IAM user/access key for GitHub Actions (or use a supported federated/OIDC role if you later revise the workflow). Do not use AWS root credentials. Restrict its S3 permissions to this bucket and the AirGuard prefix. The minimum policy should allow listing the bucket and reading/writing/deleting objects under `airguard/mlflow-artifacts/*` (plus `GetBucketLocation`); avoid broad `s3:*` on `*`.
-
-Keep the access key ID and secret access key private. Create two GitHub repository secrets:
-
-- `AWS_ACCESS_KEY_ID`
-- `AWS_SECRET_ACCESS_KEY`
-
-For local tests, use your local AWS profile or temporary PowerShell environment variables. The current `mlflow_utils.py` explicitly checks for the two environment variables when running in GitHub Actions.
-
-### 4.3 Decide the artifact URI and endpoint
-
-For the example Mumbai bucket:
-
-```text
-MLFLOW_ARTIFACT_URI=s3://airguard-mlflow-prod-<unique-suffix>/airguard/mlflow-artifacts
-AWS_DEFAULT_REGION=ap-south-1
-MLFLOW_S3_ENDPOINT_URL=https://s3.ap-south-1.amazonaws.com
-```
-
-The source code currently requires an explicit `MLFLOW_S3_ENDPOINT_URL`, including for standard AWS S3. Use the regional S3 endpoint that matches the bucket's region. Do not use the R2 value `auto` for an AWS S3 bucket. If you choose Cloudflare R2 instead, use its account endpoint and `AWS_DEFAULT_REGION=auto`; do not mix the two providers' credentials/endpoints.
+When an authorized AWS identity becomes available, configure the GitHub
+`AWS_ROLE_TO_ASSUME` variable for the role scoped to these bucket prefixes and
+then enable API S3 reads with a separate read-only identity. See
+[`deployment/aws/README.md`](deployment/aws/README.md) for the policy scope.
 
 ## 5. Configure MLflow against the existing Neon metadata store
 
@@ -295,36 +258,28 @@ The source code currently requires an explicit `MLFLOW_S3_ENDPOINT_URL`, includi
 The audit found MLflow tables and registry records already installed in Neon. Do not create a second database just for MLflow. In this project:
 
 - Metadata/registry: PostgreSQL via `MLFLOW_TRACKING_URI` (defaults to `DATABASE_URL`) and `MLFLOW_REGISTRY_URI` (defaults to tracking URI).
-- Model artifacts: S3 via `MLFLOW_ARTIFACT_URI` and `MLFLOW_S3_ENDPOINT_URL`.
+- Model artifacts: optional S3 via `MLFLOW_ARTIFACT_URI` when the runner has AWS access. Scheduled retraining is skipped without that access.
 - Standard dashboard forecasts: local committed joblib files under `outputs/models/`; this path does not call MLflow.
 
 The old experiment is tied to a Windows `file:///C:/...` artifact location. MLflow experiment artifact locations are immutable. With S3 configured, `mlflow_utils.py` deliberately creates/selects `AirGuard-Production-Retrain-remote-artifacts` rather than trying to reuse that old local-artifact experiment. Keep the old experiment/model versions as historical records; do not delete them.
 
-### 5.2 Add local MLflow variables
+### 5.2 Current account behavior
 
-Add these to `.env` (do not commit the actual values):
+Do not set AWS access-key environment variables or the S3 artifact URI for
+GitHub Actions right now. Without an authorized AWS role, the workflow skips
+retraining when due and retains the committed production joblib models. The
+Neon MLflow tables and older model records remain available, but don't run a
+new remote MLflow retrain until S3 artifact access is working.
 
-```dotenv
-MLFLOW_EXPERIMENT_NAME=AirGuard-Production-Retrain
-MLFLOW_TRACKING_URI=postgresql://<role>:<encoded-password>@<direct-neon-host>/<database>?sslmode=require
-MLFLOW_REGISTRY_URI=postgresql://<role>:<encoded-password>@<direct-neon-host>/<database>?sslmode=require
-MLFLOW_ARTIFACT_URI=s3://airguard-mlflow-prod-<unique-suffix>/airguard/mlflow-artifacts
-AWS_ACCESS_KEY_ID=<IAM-access-key-id>
-AWS_SECRET_ACCESS_KEY=<IAM-secret-access-key>
-AWS_DEFAULT_REGION=ap-south-1
-MLFLOW_S3_ENDPOINT_URL=https://s3.ap-south-1.amazonaws.com
-AWS_EC2_METADATA_DISABLED=true
-```
+For local model development, install `requirements-production.txt` and use a
+local MLflow store only if you intentionally want local, non-shared artifacts.
+Do not register local `file:///` artifacts as production model versions.
 
-You may omit `MLFLOW_TRACKING_URI` and `MLFLOW_REGISTRY_URI` if both should use `DATABASE_URL`. If explicitly set, ensure they point to the same existing Neon project/branch/database unless you intentionally maintain separate stores.
+### 5.3 Optional S3 smoke test (only after authorized access exists)
 
-Install only the production training/MLflow dependency set for this test:
-
-```powershell
-python -m pip install -r requirements-production.txt
-```
-
-### 5.3 Test S3 without retraining
+This test is not part of the current deployment path. Run it only after AWS
+provides an authorized identity for the bucket and you have configured that
+identity locally. It writes and removes a tiny object.
 
 ```powershell
 @'
@@ -349,7 +304,10 @@ print("S3 write/read/delete passed")
 
 This test writes and removes one tiny object. It does not alter MLflow records or models.
 
-### 5.4 Test MLflow metadata and artifact connectivity without training
+### 5.4 Optional MLflow and S3 smoke test
+
+Do not run this until the S3 smoke test above passes; it creates a persistent
+MLflow test run and artifact.
 
 ```powershell
 @'
@@ -388,11 +346,8 @@ Create these secrets with the exact names:
 | `FIRMS_MAP_KEY` | `ingest.yml` | NASA FIRMS key |
 | `CDSAPI_URL` | `ingest.yml` | ADS URL: `https://ads.atmosphere.copernicus.eu/api` |
 | `CDSAPI_KEY` | `ingest.yml` | Copernicus Atmosphere Data Store token, not the climate CDS token |
-| `MLFLOW_ARTIFACT_URI` | `retrain_model.yml` | Private S3 bucket + prefix |
-| `AWS_ACCESS_KEY_ID` | `retrain_model.yml` | Restricted IAM access key |
-| `AWS_SECRET_ACCESS_KEY` | `retrain_model.yml` | Restricted IAM secret |
-| `AWS_DEFAULT_REGION` | `retrain_model.yml` | For the example S3 bucket, `ap-south-1` |
-| `MLFLOW_S3_ENDPOINT_URL` | `retrain_model.yml` | For the example S3 bucket, `https://s3.ap-south-1.amazonaws.com` |
+| `AWS_ROLE_TO_ASSUME` GitHub variable | Forecast/retrain workflows | Optional; without it forecasts commit to Git and scheduled retraining skips |
+| S3 artifact URI/credentials | Retraining workflow | Supplied only by the configured role; don't add static credentials |
 | `MLFLOW_TRACKING_URI` | Optional | Leave unset to use `DATABASE_URL` |
 | `MLFLOW_REGISTRY_URI` | Optional | Leave unset to use tracking URI |
 
@@ -405,11 +360,6 @@ gh secret set CPCB_API_KEY
 gh secret set FIRMS_MAP_KEY
 gh secret set CDSAPI_URL
 gh secret set CDSAPI_KEY
-gh secret set MLFLOW_ARTIFACT_URI
-gh secret set AWS_ACCESS_KEY_ID
-gh secret set AWS_SECRET_ACCESS_KEY
-gh secret set AWS_DEFAULT_REGION
-gh secret set MLFLOW_S3_ENDPOINT_URL
 ```
 
 Set `CPCB_PROXY_URL` only when you use that proxy. Set `MLFLOW_TRACKING_URI` and `MLFLOW_REGISTRY_URI` only when you want to override the workflow's fallback to `DATABASE_URL`.

@@ -3,7 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Path, Query
 
 from .. import config
-from ..data_loader import df_to_records, read_csv
+from ..data_loader import df_to_records, read_forecast_csv
 
 router = APIRouter(prefix="/forecast", tags=["forecast"])
 
@@ -24,8 +24,8 @@ def _validate_station(station: str):
 def city_forecast(target: Optional[str] = Query(None, description="AQI, PM25, O3, O3_8H or NOx; omit for all")):
     """10-day Delhi-wide forecast (mean across stations), one or all targets."""
     _validate_target(target)
-    df = read_csv(config.CITY_FORECAST_CSV, "rebuild_forecast.yml (predict_forecast.py)",
-                  parse_dates=["forecast_date"])
+    df = read_forecast_csv(config.CITY_FORECAST_CSV, "rebuild_forecast.yml (predict_forecast.py)",
+                           parse_dates=["forecast_date"])
     if target:
         df = df[df["target"] == target]
     df = df.sort_values(["target", "horizon"])
@@ -35,8 +35,8 @@ def city_forecast(target: Optional[str] = Query(None, description="AQI, PM25, O3
 @router.get("/city/aqi-category", response_model=None)
 def city_aqi_category():
     """City-wide AQI forecast with CPCB category (Good..Severe) and a display color."""
-    df = read_csv(config.CITY_AQI_CATEGORY_CSV, "rebuild_forecast.yml (predict_forecast.py)",
-                  parse_dates=["forecast_date"])
+    df = read_forecast_csv(config.CITY_AQI_CATEGORY_CSV, "rebuild_forecast.yml (predict_forecast.py)",
+                           parse_dates=["forecast_date"])
     df = df.sort_values("horizon")
     records = df_to_records(df)
     for r in records:
@@ -52,8 +52,8 @@ def station_forecast(
     """10-day forecast for a single station, one or all targets."""
     _validate_station(station)
     _validate_target(target)
-    df = read_csv(config.STATION_FORECAST_CSV, "rebuild_forecast.yml (predict_forecast.py)",
-                  parse_dates=["forecast_date", "date"])
+    df = read_forecast_csv(config.STATION_FORECAST_CSV, "rebuild_forecast.yml (predict_forecast.py)",
+                           parse_dates=["forecast_date", "date"])
     df = df.rename(columns={"date": "origin_date"})
     df = df[df["station"] == station]
     if target:
@@ -67,8 +67,8 @@ def latest_per_station(target: Optional[str] = Query(None)):
     """Horizon-1 (tomorrow's) prediction for every station -- a one-call overview,
     handy for a map view or a summary table."""
     _validate_target(target)
-    df = read_csv(config.STATION_FORECAST_CSV, "rebuild_forecast.yml (predict_forecast.py)",
-                  parse_dates=["forecast_date", "date"])
+    df = read_forecast_csv(config.STATION_FORECAST_CSV, "rebuild_forecast.yml (predict_forecast.py)",
+                           parse_dates=["forecast_date", "date"])
     df = df[df["horizon"] == 1]
     if target:
         df = df[df["target"] == target]
@@ -81,6 +81,6 @@ def full_station_forecast():
     """The complete per-station, per-target, per-horizon forecast table, unfiltered.
     Large-ish (5 stations x 5 targets x 10 horizons); prefer the narrower
     endpoints above unless you genuinely need everything in one call."""
-    df = read_csv(config.STATION_FORECAST_CSV, "rebuild_forecast.yml (predict_forecast.py)",
-                  parse_dates=["forecast_date", "date"])
+    df = read_forecast_csv(config.STATION_FORECAST_CSV, "rebuild_forecast.yml (predict_forecast.py)",
+                           parse_dates=["forecast_date", "date"])
     return df_to_records(df.rename(columns={"date": "origin_date"}))

@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import config
-from .data_loader import FileNotFoundDataError
+from .data_loader import DataSourceUnavailableError, FileNotFoundDataError
 from .routers import forecast, history, ingestion, meta, model
 
 app = FastAPI(
@@ -39,6 +39,11 @@ def missing_file_handler(request, exc: FileNotFoundDataError):
     # A pipeline output not existing yet (fresh clone, workflow hasn't run) is an
     # expected, recoverable state -- 503 (service not ready) with a clear pointer
     # to what produces the file, not a 500.
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+@app.exception_handler(DataSourceUnavailableError)
+def unavailable_data_source_handler(request, exc: DataSourceUnavailableError):
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
