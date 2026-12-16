@@ -29,7 +29,7 @@ Rules
     late, so the conservative choice is to treat day t's analysis as not yet available.
 * Targets are AQI, PM2.5, ozone (daily mean and 8-hour maximum) and NOx on day t+h, h = 1..10.
 * Each station sits on a complete daily calendar before lags are formed, so shift(k) is k days.
-* A day needs at least 18 valid hours before its AQI, PM2.5, ozone or NOx value is used.
+* A day needs at least 12 valid hourly readings before its AQI, PM2.5, ozone or NOx value is used.
 * The future-leakage test corrupts station AND external data after a cutoff day and checks
   that no feature dated on or before the cutoff changes.
 """
@@ -48,7 +48,7 @@ DATA_CSV = Path("final_delhi_dataset.csv")
 OUT_DIR = Path("features")
 
 FORECAST_HORIZON = 10
-MIN_HOURS_PER_DAY = 18
+MIN_HOURS_PER_DAY = 12
 MAX_FFILL_HOURS = 3
 # A short, causal daily fill keeps current-state predictors available through
 # brief CPCB reporting gaps. Targets and missingness diagnostics always use the
@@ -439,7 +439,7 @@ def main():
     # readings. Using that day's date directly would let it become PERIOD_END (and, downstream,
     # build_final_models.py's forecast origin) while most of its hours -- and therefore the
     # MIN_HOURS_PER_DAY-gated d_AQI/d_PM25/... "current day" values -- are still missing.
-    # A day needs >= MIN_HOURS_PER_DAY hours of station data, for at least one station, before
+    # A day needs >= MIN_HOURS_PER_DAY hourly station rows, for at least one station, before
     # its calendar date is trusted as complete.
     hours_per_station_day = raw.groupby(["station", raw["timestamp"].dt.normalize()])["timestamp"].count()
     best_station_hours = hours_per_station_day.groupby(level=1).max()  # best-covered station, per day

@@ -12,6 +12,7 @@ on:
       - ".github/workflows/rebuild_forecast.yml"
       - "ingestion/config.py"
       - "build_features.py"
+      - "era5_inputs.py"
       - "ingestion/export_for_modeling.py"
       - "ingestion/fetch_cpcb_recent.py"
       - "ingestion/cpcb_proxy_worker.js"

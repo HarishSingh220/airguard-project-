@@ -35,8 +35,8 @@ LEVELS_12H_CSV = Path("era5_pressure_levels_12h_ist.csv")
 DAILY_CHECK_CSV = Path("era5_daily_features.csv")
 
 DELHI_LAT = 28.6
-MIN_SURFACE_HOURS = 18      # a day needs this many hourly rows, else all its surface features are NaN
-MIN_SAMPLES_6H = 3          # out of 4 samples per day
+MIN_SURFACE_HOURS = 12      # require at least half a day's hourly coverage for daily surface features
+MIN_SAMPLES_6H = 2          # 2 of 4 samples gives at least 12 hours of 6-hourly coverage
 NIGHT_HOURS = list(range(0, 7))     # 00:30-06:30 IST, when surface inversions are strongest
 DAY_HOURS = list(range(10, 18))     # 10:30-17:30 IST, the mixing-layer peak
 
