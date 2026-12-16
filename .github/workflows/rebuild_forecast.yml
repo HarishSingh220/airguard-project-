@@ -115,6 +115,7 @@ jobs:
           echo "The production model artifact manifest is incomplete. Restore/commit the trained outputs/models files or configure model artifact download before forecast generation." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit refreshed features and forecast files
+        id: auto_commit
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: "Daily rebuild: refresh AirGuard features and forecast"
@@ -127,3 +128,27 @@ jobs:
             features/**
             outputs/forecast_10d_*.csv
             outputs/final_ensemble_weights_used.json
+
+      - name: Check for Render deploy hook
+        id: render_hook
+        if: steps.auto_commit.outputs.changes_detected == 'true'
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy updated forecast files to Render
+        if: steps.auto_commit.outputs.changes_detected == 'true' && steps.render_hook.outputs.available == 'true'
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: curl --fail --silent --show-error --retry 3 --retry-delay 5 --request POST "$RENDER_DEPLOY_HOOK_URL"
+
+      - name: Explain Render deploy hook setup
+        if: steps.auto_commit.outputs.changes_detected == 'true' && steps.render_hook.outputs.available != 'true'
+        run: |
+          echo "## Render deployment not triggered" >> "$GITHUB_STEP_SUMMARY"
+          echo "Add the Render service's Deploy Hook URL as the GitHub Actions secret RENDER_DEPLOY_HOOK_URL. The daily rebuild will trigger the API deployment after committing new forecast files." >> "$GITHUB_STEP_SUMMARY"

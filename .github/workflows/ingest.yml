@@ -4,6 +4,10 @@ on:
   schedule:
     - cron: "15 */3 * * *"   # every 3 hours, 15 minutes past, UTC
   workflow_dispatch: {}      # lets you trigger a run manually from the Actions tab
+  push:
+    branches: [main]
+    paths:
+      - "ingestion/fetch_cams.py"
 
 concurrency:
   group: airguard-ingest-all-sources

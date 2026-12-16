@@ -5,7 +5,7 @@ nearest DELHI_LAT/DELHI_LON from the Copernicus Atmosphere Data Store (ADS) and
 upsert into cams_hourly.
 
 Dataset: cams-global-atmospheric-composition-forecasts (~40 km, 3-hourly steps,
-issued once daily, out to 120 hours). This is the forecast counterpart of the
+issued twice daily, out to 120 hours). This is the forecast counterpart of the
 CAMS reanalysis your historical cams_3h_ist.csv was built from.
 
 Requires CDSAPI_URL and CDSAPI_KEY (your existing ADS credentials). The cdsapi
@@ -51,12 +51,13 @@ VAR_COLUMN = {
 DOWNLOAD_PATH = Path(tempfile.gettempdir()) / "cams_forecast.zip"
 
 
-def build_request():
-    today = datetime.now(timezone.utc).date().isoformat()
+def build_request(init_time=None):
+    init_time = _forecast_init_time() if init_time is None else pd.Timestamp(init_time)
     box = CAMS_BBOX  # N, W, S, E
     return {
-        "variable": VARIABLES, "date": [f"{today}/{today}"], "time": ["00:00"],
-        "leadtime_hour": LEADTIME_HOURS, "type": ["forecast"],
+        "variable": VARIABLES, "date": init_time.strftime("%Y-%m-%d"),
+        "time": [init_time.strftime("%H:%M")],
+        "leadtime_hour": LEADTIME_HOURS, "type": "forecast",
         # The current ADS API has two separate keys where the old API had one
         # combined "format" value: data_format ("netcdf"/"grib") and download_format
         # ("zip"/"unarchived"). "netcdf_zip" isn't a valid data_format -- the client
@@ -67,15 +68,31 @@ def build_request():
         # flatten them into a single NetCDF; download_format=zip is what tells it
         # that's fine and to hand back one .nc per group inside a zip instead.
         "data_format": "netcdf", "download_format": "zip",
+        # ADS pre-interpolates this dataset to a regular 0.4-degree grid and
+        # explicitly does not accept the `grid` request key.
         "area": box,
     }
 
 
-def _forecast_init_time():
-    """This run's forecast issuance time: 00:00 UTC today, matching build_request()'s
-    "date"/"time". Used to compute each row's actual lead_time_hours, independent of
-    when the script happens to run."""
-    return pd.Timestamp.now(tz="UTC").normalize()
+def _forecast_init_time(now=None):
+    """Choose the latest CAMS cycle whose availability window has elapsed.
+
+    ADS documents the 00 UTC cycle as available by 10 UTC and the 12 UTC
+    cycle by 22 UTC. Before 10 UTC, use yesterday's 12 UTC cycle; from 10 to
+    21 UTC, use today's 00 UTC cycle; from 22 UTC onward, use today's 12 UTC
+    cycle. This avoids asking ADS for a cycle that has not been published yet.
+    """
+    current = pd.Timestamp(now if now is not None else datetime.now(timezone.utc))
+    if current.tzinfo is None:
+        current = current.tz_localize("UTC")
+    else:
+        current = current.tz_convert("UTC")
+    day = current.normalize()
+    if current.hour >= 22:
+        return day + pd.Timedelta(hours=12)
+    if current.hour >= 10:
+        return day
+    return day - pd.Timedelta(days=1) + pd.Timedelta(hours=12)
 
 
 def fetch(request):
@@ -159,12 +176,12 @@ def to_dataframe(download_path, run_time, init_time):
 
 def main():
     run_time = datetime.now(timezone.utc)
-    init_time = _forecast_init_time()
+    init_time = _forecast_init_time(run_time)
     engine = get_engine()
     init_schema(engine)
     started = datetime.now(timezone.utc)
     try:
-        download_path = fetch(build_request())
+        download_path = fetch(build_request(init_time))
         df = to_dataframe(download_path, run_time, init_time)
         df = df.dropna(how="all", subset=list(VAR_COLUMN.values()))
         n = upsert_dataframe(engine, "cams_hourly", df, pk_cols=["valid_time", "source"])
