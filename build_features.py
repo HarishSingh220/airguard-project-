@@ -50,6 +50,10 @@ OUT_DIR = Path("features")
 FORECAST_HORIZON = 10
 MIN_HOURS_PER_DAY = 18
 MAX_FFILL_HOURS = 3
+# A short, causal daily fill keeps current-state predictors available through
+# brief CPCB reporting gaps. Targets and missingness diagnostics always use the
+# original observed values; this never fills across a multi-day outage.
+MAX_DAILY_FEATURE_FFILL_DAYS = 3
 DEAD_LIMIT = 0.5                      # drop a feature if more than this share is missing
 KEEP_SPARSE_PREFIXES = ("viirs_",)    # VIIRS only exists from 2024-01-17; the models handle the gap
 USE_VIIRS = True
@@ -198,6 +202,17 @@ def build_daily(raw, ext, ext_groups):
     d = d.reindex(full_idx).reset_index()
     d = d.sort_values(["station", "date"]).reset_index(drop=True)
 
+    # Preserve raw observations for forecast labels and data-quality reporting.
+    # The daily current values below are model inputs, so carry forward only a
+    # very short gap within each station. Never backfill: that would let a later
+    # day's pollution leak into an earlier forecast origin. Targets continue to
+    # be shifted from these untouched raw values.
+    actual_cols = [c for c in d.columns if c.startswith("d_")]
+    raw_actuals = {c: d[c].copy() for c in actual_cols}
+    d[actual_cols] = d.groupby("station", sort=False)[actual_cols].transform(
+        lambda s: s.ffill(limit=MAX_DAILY_FEATURE_FFILL_DAYS)
+    )
+
     def gcol(col):
         return d.groupby("station")[col]
 
@@ -253,7 +268,7 @@ def build_daily(raw, ext, ext_groups):
     # days <= t) and general-purpose: it also covers any *future* ingestion outage, not
     # just this one. 7d catches short blips (a bad CPCB day); 30d catches a gap the size
     # of AQI_roll_mean_30d's own window, i.e. exactly the features most exposed to one.
-    is_missing = d["d_AQI"].isna().astype(float)
+    is_missing = raw_actuals["d_AQI"].isna().astype(float)
     for w in [7, 30]:
         r = is_missing.groupby(d["station"]).rolling(w, min_periods=1).mean()
         add(f"station_data_missing_frac_{w}d", r.reset_index(level=0, drop=True), "Data quality")
@@ -309,8 +324,11 @@ def build_daily(raw, ext, ext_groups):
 
     # Targets: value on day t+h
     for name, (prefix, actual) in TARGETS.items():
+        # Labels must represent measurements, never the forward-filled feature
+        # values used at the forecast origin.
+        target_source = raw_actuals.get(actual, d[actual])
         for hh in range(1, FORECAST_HORIZON + 1):
-            d[f"{prefix}{hh}"] = gcol(actual).shift(-hh)
+            d[f"{prefix}{hh}"] = target_source.groupby(d["station"]).shift(-hh)
 
     return d, groups
 
