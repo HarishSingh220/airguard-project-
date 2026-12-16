@@ -9,28 +9,39 @@ The available AWS resource is the private S3 bucket:
 - MLflow artifact prefix: `airguard/mlflow-artifacts/`
 - Forecast prefix: `airguard/forecasts/`
 
-The AWS Free account experience currently blocks the IAM/OIDC configuration
-needed for GitHub Actions to assume a role. The bucket can remain private, but
-this repository does not try to access it until a valid AWS identity is
-available. Do not add unverified or shared AWS credentials to the repository.
+The retraining workflow uses a dedicated IAM user access key stored as GitHub
+Actions secrets because GitHub OIDC is not configured for this account. Create
+an IAM user only for this workflow, scope its S3 permissions to
+`airguard/mlflow-artifacts/`, and do not use root credentials. Add the key pair
+as repository secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Never
+commit either value. Rotate or revoke the keys if they are exposed or no longer
+needed. AWS recommends temporary role credentials where available; this
+long-lived-key setup is a fallback for the current account constraint.
+
+The starter IAM policy is [`retrain-s3-policy.json`](retrain-s3-policy.json).
+It limits listing and object operations to the MLflow prefix in this bucket.
+Attach it only to the dedicated retraining IAM user. The workflow skips a due
+retrain until both GitHub secrets are present, and supplies their values only
+to the training step.
 
 ## Behavior without AWS credentials
 
 - The daily forecast workflow generates forecasts and commits the CSVs to the
   repository. The API reads those checked-out files when `AIRGUARD_S3_BUCKET`
   is unset.
-- The 30-day retraining workflow reports a skip when retraining is due. It
-  keeps the currently committed `.joblib` models because GitHub runners cannot
-  persist MLflow artifacts in the private bucket without AWS credentials.
+- The 30-day retraining workflow reports a skip when retraining is due and
+  either AWS secret is missing. It keeps the currently committed `.joblib`
+  models because GitHub runners cannot persist MLflow artifacts without S3
+  credentials.
 - The frontend and read-only API can be deployed without AWS. The API only
   needs AWS access if it is configured to read forecasts directly from S3.
 
-## When AWS access is available
+## Retraining with S3
 
-Set the GitHub Actions variable `AWS_ROLE_TO_ASSUME` to the ARN of a role that
-trusts this repository's GitHub OIDC identity. The current workflow then
-uploads completed forecast sets to `airguard/forecasts/` and enables scheduled
-retraining with MLflow artifacts in `airguard/mlflow-artifacts/`.
+The workflow writes MLflow model artifacts to
+`s3://airguard-bucket-2007/airguard/mlflow-artifacts` in `ap-southeast-2` when
+both GitHub Actions secrets are present. It does not use S3 for daily forecasts;
+those remain committed to Git.
 
 The API needs a separate read-only identity with `s3:GetObject` scoped to
 `arn:aws:s3:::airguard-bucket-2007/airguard/forecasts/*`. Configure:

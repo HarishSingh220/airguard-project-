@@ -8,11 +8,11 @@
 |---|---|---|
 | Source control and automation | GitHub + GitHub Actions | Source of truth, scheduled ingestion, feature rebuilds, forecast generation and retraining gate |
 | Operational database | Existing Neon PostgreSQL project `airguard-aqi`, branch `main` | Historical/live air-quality data, ingestion log and MLflow metadata/registry |
-| MLflow artifact store | Optional private AWS S3 bucket | Durable model packages when AWS role access is configured; retraining pauses without it |
+| MLflow artifact store | Private AWS S3 bucket | Durable model packages when the retraining IAM key secrets are configured; retraining pauses without them |
 | API | Render Web Service | Read-only FastAPI API over committed forecast/feature files; private S3 reads are optional |
 | Frontend | Vercel | React/Vite static dashboard |
 
-There is **no separate MLflow server required** for the current design. When AWS role access is configured, training writes MLflow metadata to PostgreSQL and large artifacts to S3. Without that access, the scheduled retrain is skipped and the daily forecast workflow continues using committed `.joblib` models and repository forecast files. You can run the MLflow UI locally to inspect the shared tracking database. MLflow separates run/registry metadata in its backend store from model and other binary artifacts in its artifact store. See the [MLflow backend-store](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/) and [artifact-store](https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/) documentation.
+There is **no separate MLflow server required** for the current design. When the AWS key secrets are configured, training writes MLflow metadata to PostgreSQL and large artifacts to S3. Without those secrets, the scheduled retrain is skipped and the daily forecast workflow continues using committed `.joblib` models and repository forecast files. You can run the MLflow UI locally to inspect the shared tracking database. MLflow separates run/registry metadata in its backend store from model and other binary artifacts in its artifact store. See the [MLflow backend-store](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/) and [artifact-store](https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/) documentation.
 
 ---
 
@@ -234,22 +234,26 @@ Do not run `migrate_historical.py --yes` again: the audit confirmed data in `sta
 
 The existing private bucket is `airguard-bucket-2007` in `ap-southeast-2`.
 Its intended prefixes are `airguard/mlflow-artifacts/` and
-`airguard/forecasts/`. The current AWS Free account access does not let you
-create the IAM OIDC identity and role needed by GitHub Actions. Do not create a
-second bucket, add root credentials, or put unverified permanent keys into
-GitHub.
+`airguard/forecasts/`. The retraining workflow can use a dedicated IAM user
+access key stored as GitHub Actions secrets. Do not create root access keys or
+grant this identity broad account-wide permissions. Restrict its access to the
+MLflow artifact prefix. AWS recommends temporary role credentials where
+available; use this long-lived key only as the current account-compatible
+fallback and rotate/revoke it if exposed or no longer needed.
 
 The workflows now handle this state: daily forecasts are committed to Git and
-served from the API checkout; scheduled retraining is skipped when
-`AWS_ROLE_TO_ASSUME` is not configured. The API reads private S3 only when
+served from the API checkout; scheduled retraining is skipped until both
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are configured as GitHub Actions
+secrets. The API reads private S3 only when
 `AIRGUARD_S3_BUCKET` and authorized runtime credentials are supplied. None of
 these AWS settings are required to deploy the dashboard and API from the
 repository.
 
-When an authorized AWS identity becomes available, configure the GitHub
-`AWS_ROLE_TO_ASSUME` variable for the role scoped to these bucket prefixes and
-then enable API S3 reads with a separate read-only identity. See
-[`deployment/aws/README.md`](deployment/aws/README.md) for the policy scope.
+For retraining, configure the two GitHub Actions secrets with a dedicated IAM
+user's key pair scoped to `airguard/mlflow-artifacts/`. Enable API S3 reads only
+with a separate read-only identity. See
+[`deployment/aws/README.md`](deployment/aws/README.md) and its starter policy
+[`retrain-s3-policy.json`](deployment/aws/retrain-s3-policy.json).
 
 ## 5. Configure MLflow against the existing Neon metadata store
 
@@ -258,18 +262,19 @@ then enable API S3 reads with a separate read-only identity. See
 The audit found MLflow tables and registry records already installed in Neon. Do not create a second database just for MLflow. In this project:
 
 - Metadata/registry: PostgreSQL via `MLFLOW_TRACKING_URI` (defaults to `DATABASE_URL`) and `MLFLOW_REGISTRY_URI` (defaults to tracking URI).
-- Model artifacts: optional S3 via `MLFLOW_ARTIFACT_URI` when the runner has AWS access. Scheduled retraining is skipped without that access.
+- Model artifacts: S3 via `MLFLOW_ARTIFACT_URI` when the runner has AWS access. Scheduled retraining is skipped unless the two AWS access-key secrets exist.
 - Standard dashboard forecasts: local committed joblib files under `outputs/models/`; this path does not call MLflow.
 
 The old experiment is tied to a Windows `file:///C:/...` artifact location. MLflow experiment artifact locations are immutable. With S3 configured, `mlflow_utils.py` deliberately creates/selects `AirGuard-Production-Retrain-remote-artifacts` rather than trying to reuse that old local-artifact experiment. Keep the old experiment/model versions as historical records; do not delete them.
 
 ### 5.2 Current account behavior
 
-Do not set AWS access-key environment variables or the S3 artifact URI for
-GitHub Actions right now. Without an authorized AWS role, the workflow skips
+Add `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as GitHub Actions secrets
+for the dedicated IAM user scoped to the MLflow prefix. The workflow supplies
+them only to the training step. If either secret is missing, it skips
 retraining when due and retains the committed production joblib models. The
-Neon MLflow tables and older model records remain available, but don't run a
-new remote MLflow retrain until S3 artifact access is working.
+Neon MLflow tables and older model records remain available; do not force a
+retrain until S3 permissions have been granted and verified.
 
 For local model development, install `requirements-production.txt` and use a
 local MLflow store only if you intentionally want local, non-shared artifacts.
@@ -290,7 +295,6 @@ load_dotenv()
 s3 = boto3.client(
     "s3",
     region_name=os.environ["AWS_DEFAULT_REGION"],
-    endpoint_url=os.environ["MLFLOW_S3_ENDPOINT_URL"],
 )
 bucket = os.environ["MLFLOW_ARTIFACT_URI"].split("/", 3)[2]
 key = "airguard/mlflow-artifacts/deployment-smoke-test.txt"
@@ -346,8 +350,8 @@ Create these secrets with the exact names:
 | `FIRMS_MAP_KEY` | `ingest.yml` | NASA FIRMS key |
 | `CDSAPI_URL` | `ingest.yml` | ADS URL: `https://ads.atmosphere.copernicus.eu/api` |
 | `CDSAPI_KEY` | `ingest.yml` | Copernicus Atmosphere Data Store token, not the climate CDS token |
-| `AWS_ROLE_TO_ASSUME` GitHub variable | Forecast/retrain workflows | Optional; without it forecasts commit to Git and scheduled retraining skips |
-| S3 artifact URI/credentials | Retraining workflow | Supplied only by the configured role; don't add static credentials |
+| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` GitHub secrets | Retraining workflow | Dedicated IAM user's S3 key pair, scoped to `airguard/mlflow-artifacts/`; never use root keys |
+| S3 artifact URI/region | Retraining workflow | Fixed to `s3://airguard-bucket-2007/airguard/mlflow-artifacts` and `ap-southeast-2` |
 | `MLFLOW_TRACKING_URI` | Optional | Leave unset to use `DATABASE_URL` |
 | `MLFLOW_REGISTRY_URI` | Optional | Leave unset to use tracking URI |
 

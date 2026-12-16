@@ -32,11 +32,10 @@ For durable production retraining, you need two persistent services:
    overwrite AirGuard's ingestion tables.
 2. A private S3 bucket for MLflow artifacts. The existing bucket is
    `airguard-bucket-2007` in `ap-southeast-2`; the artifact prefix is
-   `airguard/mlflow-artifacts`. GitHub Actions can write to it only when a
-   working AWS identity is configured. This account currently cannot create
-   the OIDC IAM role, so the workflow treats S3 as optional: forecast rebuilds
-   commit their CSVs to Git, and due retraining is skipped until AWS access is
-   available. The dashboard and daily joblib forecast do not need S3.
+   `airguard/mlflow-artifacts`. The retraining workflow uses a dedicated IAM
+   user's access key supplied as GitHub Actions secrets. Forecast rebuilds
+   continue committing their CSVs to Git; the dashboard and daily joblib
+   forecast do not need S3.
 
 Add the following in GitHub repository **Settings → Secrets and variables →
 Actions**:
@@ -44,17 +43,20 @@ Actions**:
 | Setting | Required | Example / purpose |
 |---|---:|---|
 | `DATABASE_URL` | Yes | `postgresql://user:password@host:5432/db?sslmode=require` |
-| GitHub variable `AWS_ROLE_TO_ASSUME` | Optional | ARN of a GitHub Actions IAM role configured for OIDC; without it scheduled retraining is skipped and forecasts use Git storage |
-| `MLFLOW_ARTIFACT_URI` | In workflow when role exists | Uses the AirGuard bucket's `airguard/mlflow-artifacts` prefix |
-| `AWS_DEFAULT_REGION` | In workflow when role exists | `ap-southeast-2` |
+| `AWS_ACCESS_KEY_ID` | Yes for retraining | Access key for a dedicated IAM user limited to the MLflow artifact prefix |
+| `AWS_SECRET_ACCESS_KEY` | Yes for retraining | Secret key paired with that access key; never commit it to Git |
+| `MLFLOW_ARTIFACT_URI` | In workflow | `s3://airguard-bucket-2007/airguard/mlflow-artifacts` |
+| `AWS_DEFAULT_REGION` | In workflow | `ap-southeast-2` |
 | `MLFLOW_TRACKING_URI` | Optional | Overrides `DATABASE_URL` when using a separate tracking server |
 | `MLFLOW_REGISTRY_URI` | Optional | Overrides the tracking URI for the registry |
 
-The bucket must exist before enabling S3 publishing. The GitHub role needs
-MLflow artifact read/write access under `airguard/mlflow-artifacts/` and forecast
-publish access under `airguard/forecasts/`. The API must use a separate,
-read-only runtime role limited to `airguard/forecasts/`. Never make the bucket
-public or use permanent IAM user keys in GitHub.
+The bucket must exist before enabling S3 publishing. Give the dedicated IAM
+user only the S3 permissions needed for MLflow artifacts under
+`airguard/mlflow-artifacts/`; do not use root credentials or grant broad
+account-wide access. Store its keys in GitHub repository **Settings → Secrets
+and variables → Actions** and rotate/revoke them if exposed or no longer needed.
+The API forecast path remains on committed files and does not need these keys.
+Never make the bucket public.
 
 Do not commit `.env`. For local work, configure the AWS CLI with an SSO/profile
 credential provider and set `MLFLOW_ARTIFACT_URI` and `AWS_DEFAULT_REGION`;
@@ -128,12 +130,12 @@ walk-forward notebook remains as research material with `RUN_TUNING=False` and
 
 ## Troubleshooting
 
-- **AWS OIDC role unavailable:** expected on this account for now. Daily forecast
-  rebuilds continue and commit the forecast CSVs to Git; retraining reports a
-  skip when due. To resume scheduled retraining, configure a valid AWS role and
-  `AWS_ROLE_TO_ASSUME` variable.
+- **Retraining skipped for missing AWS secrets:** add both `AWS_ACCESS_KEY_ID`
+  and `AWS_SECRET_ACCESS_KEY` as GitHub Actions secrets. The workflow checks
+  their presence without printing their values and skips retraining if either
+  is missing. Daily forecast rebuilds continue using Git storage.
 - **`MLFLOW_ARTIFACT_URI` missing:** retraining is not run in GitHub Actions
-  without the AWS role; local development can still use MLflow's local artifact
+  without the configured S3 artifact location; local development can still use MLflow's local artifact
   store, which is not durable or shared across machines.
 - **`NoCredentialsError` / S3 access denied:** verify key/secret, region,
   endpoint and bucket policy.

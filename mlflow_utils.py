@@ -147,8 +147,9 @@ def init_mlflow(require_remote_artifacts: bool | None = None) -> str:
             )
         if boto3.Session().get_credentials() is None:
             raise RuntimeError(
-                "No AWS credentials were found. Configure GitHub OIDC, an AWS runtime role, "
-                "or another boto3 credential provider to write MLflow artifacts."
+                "No AWS credentials were found. Configure the AWS credential provider "
+                "for this environment (GitHub Actions uses AWS_ACCESS_KEY_ID and "
+                "AWS_SECRET_ACCESS_KEY secrets) to write MLflow artifacts."
             )
         if not os.getenv("AWS_DEFAULT_REGION"):
             raise RuntimeError(
