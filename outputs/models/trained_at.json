@@ -1,8 +1,17 @@
 {
- "trained_at": "2026-10-31T20:12:04.489798+00:00",
+ "trained_at": "2026-12-16T19:30:50.073810+00:00",
+ "model_runtime_versions": {
+  "numpy": "2.4.6",
+  "pandas": "2.3.3",
+  "scikit-learn": "1.9.1",
+  "xgboost": "3.2.0",
+  "lightgbm": "4.7.0",
+  "scipy": "1.17.1",
+  "joblib": "1.6.0"
+ },
  "targets": {
   "AQI": {
-   "trained_up_to": "2025-12-31",
+   "trained_up_to": "2026-12-15",
    "members": [
     "LightGBM",
     "RandomForest",
@@ -11,7 +20,7 @@
    ]
   },
   "PM25": {
-   "trained_up_to": "2025-12-31",
+   "trained_up_to": "2026-12-15",
    "members": [
     "LightGBM",
     "RandomForest",
@@ -20,7 +29,7 @@
    ]
   },
   "O3": {
-   "trained_up_to": "2025-12-31",
+   "trained_up_to": "2026-12-15",
    "members": [
     "LightGBM",
     "RandomForest",
@@ -29,7 +38,7 @@
    ]
   },
   "O3_8H": {
-   "trained_up_to": "2025-12-31",
+   "trained_up_to": "2026-12-15",
    "members": [
     "LightGBM",
     "RandomForest",
@@ -38,7 +47,7 @@
    ]
   },
   "NOx": {
-   "trained_up_to": "2025-12-31",
+   "trained_up_to": "2026-12-15",
    "members": [
     "LightGBM",
     "RandomForest",
