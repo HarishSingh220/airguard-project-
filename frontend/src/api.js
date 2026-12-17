@@ -62,4 +62,11 @@ export const api = {
   modelWeights: (target, options) => get(`/api/model/weights?target=${encodeURIComponent(target)}`, options),
   modelInfo: (options) => get("/api/model/info", options),
   ingestionStatus: (options) => get("/api/ingestion/status/latest-per-job", options),
+  ingestionFreshness: (options) => get("/api/ingestion/freshness", options),
+  forecastPerformance: (target, station, days = 90, options) => {
+    const query = new URLSearchParams({ days: String(days) });
+    if (target) query.set("target", target);
+    if (station) query.set("station", station);
+    return get(`/api/model/performance?${query.toString()}`, options);
+  },
 };

@@ -82,6 +82,12 @@ jobs:
         if: steps.model_check.outputs.ready == 'true'
         run: python predict_forecast.py
 
+      - name: Archive forecasts and score matured predictions
+        if: steps.model_check.outputs.ready == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python ingestion/record_forecast_quality.py
+
       - name: Authenticate to AWS with GitHub OIDC
         id: aws_auth
         if: steps.model_check.outputs.ready == 'true' && vars.AWS_ROLE_TO_ASSUME != ''

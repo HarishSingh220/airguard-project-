@@ -45,17 +45,32 @@ function formatDate(value, options = { day: "numeric", month: "short" }) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString("en-IN", options);
 }
 
+function formatDateTime(value) {
+  if (!value) return "No successful run yet";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function formatAge(minutes) {
+  if (minutes == null) return "No successful run yet";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} hr${hours === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
 function formatNumber(value, digits = 0) {
   const number = Number(value);
   return Number.isFinite(number) ? number.toLocaleString("en-IN", { maximumFractionDigits: digits, minimumFractionDigits: digits }) : "—";
 }
 
 function statusLabel(status) {
-  return ({ ok: "System healthy", demo: "Demo data", degraded: "Needs attention", unverified: "Unverified", unreachable: "API offline" })[status] || "Checking system";
+  return ({ ok: "System healthy", demo: "Demo data", degraded: "Needs attention", unverified: "Unverified", unreachable: "API offline", fresh: "Fresh", warning: "Delayed", stale: "Stale", never: "No data" })[status] || "Checking system";
 }
 
 function StatusPill({ status = "unknown", children }) {
-  const tone = status === "ok" ? "good" : status === "demo" ? "demo" : status === "degraded" || status === "unverified" || status === "unreachable" ? "warn" : "neutral";
+  const tone = status === "ok" || status === "fresh" ? "good" : status === "demo" ? "demo" : ["degraded", "unverified", "unreachable", "warning", "stale", "never"].includes(status) ? "warn" : "neutral";
   return <span className={`status-pill status-${tone}`}><span className="status-dot" />{children || statusLabel(status)}</span>;
 }
 
@@ -199,15 +214,20 @@ function StationsPage({ data, loading, setSelections, setPage }) {
   </>;
 }
 
-function ModelsPage({ data }) {
+function ModelsPage({ data, qualityFilters, setQualityFilters }) {
   const modelTargets = Object.keys(data.modelInfo?.targets || {});
   const runJobs = data.ingestionStatus || [];
+  const freshness = data.sourceFreshness;
+  const performance = data.forecastPerformance?.items || [];
+  const targetInfo = TARGETS_FALLBACK.find((item) => item.name === qualityFilters.target);
   return <>
     <PageHeading eyebrow="MODEL OPERATIONS" title="Know what powers the forecast." description="A transparent view of the production model set, retraining record, and data-pipeline health." action={<StatusPill status={data.health?.status || "unknown"}/>}/>
     <div className="model-summary-grid"><article className="model-summary-card"><span className="eyebrow">PRODUCTION MODEL FAMILY</span><strong>Ensemble regression</strong><p>Random Forest · LightGBM · XGBoost · Ridge</p></article><article className="model-summary-card"><span className="eyebrow">FORECAST HORIZON</span><strong>10 days</strong><p>One separately fitted pipeline per active member and horizon.</p></article><article className="model-summary-card"><span className="eyebrow">PARAMETER POLICY</span><strong>Fixed production JSON</strong><p>Retraining reuses committed parameters and weights; it does not tune them.</p></article></div>
     <section className="panel"><div className="panel-heading compact"><div><div className="eyebrow">TRAINING MANIFEST</div><h2>Latest production fit</h2></div><StatusPill status={data.health?.model_artifacts_ready ? "ok" : "degraded"}>{data.health?.model_artifacts_ready ? "Model files detected" : "Model files incomplete"}</StatusPill></div><div className="manifest-grid"><div className="manifest-date"><span className="eyebrow">TRAINED AT</span><strong>{data.modelInfo?.trained_at ? formatDate(data.modelInfo.trained_at, { day: "numeric", month: "long", year: "numeric" }) : "Not available"}</strong><span>Values come from outputs/models/trained_at.json.</span></div>{(modelTargets.length ? modelTargets : ["AQI", "PM25", "O3", "O3_8H", "NOx"]).map((target) => <div className="manifest-target" key={target}><span>{target}</span><strong>{data.modelInfo?.targets?.[target]?.trained_up_to ? formatDate(data.modelInfo.targets[target].trained_up_to, { day: "numeric", month: "short", year: "numeric" }) : "—"}</strong><small>{(data.modelInfo?.targets?.[target]?.members || []).length || 0} members</small></div>)}</div></section>
-    <section className="panel"><div className="panel-heading compact"><div><div className="eyebrow">DATA PIPELINE</div><h2>Latest ingestion activity</h2><p>Reported by the ingestion log when the API has database access.</p></div></div>{runJobs.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Job</th><th>Last started</th><th>Status</th><th>Rows</th><th>Message</th></tr></thead><tbody>{runJobs.map((job) => <tr key={job.job}><td className="table-strong">{job.job}</td><td>{formatDate(job.started_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td><StatusPill status={job.status === "ok" ? "ok" : "degraded"}>{job.status || "unknown"}</StatusPill></td><td>{job.rows_written ?? "—"}</td><td className="job-message">{job.message || "—"}</td></tr>)}</tbody></table></div> : <div className="empty-inline">Ingestion status is not available. Configure DATABASE_URL on the API deployment to enable this view.</div>}</section>
-    <div className="callout-note"><Icon name="alert"/><div><strong>Health is not the same as freshness.</strong><p>The API checks file structure, forecast origin age, feature schema and model artifact presence. Connector availability for CPCB, CAMS, Open-Meteo and FIRMS is recorded separately by ingestion jobs.</p></div></div>
+    <section className="panel"><div className="panel-heading compact"><div><div className="eyebrow">INPUT DATA</div><h2>Source freshness</h2><p>Age is measured from the last successful ingestion. Schedules are approximate.</p></div>{freshness && <StatusPill status={freshness.status}/>}</div>{freshness?.sources?.length ? <div className="freshness-grid">{freshness.sources.map((source) => <article className="freshness-card" key={source.key}><div className="freshness-top"><strong>{source.label}</strong><StatusPill status={source.status}/></div><div className="freshness-age">{formatAge(source.age_minutes)}</div><p>Expected: {source.schedule}</p><small>Last success: {formatDateTime(source.last_success_at)}</small>{source.last_attempt_status && <small>Latest attempt: {source.last_attempt_status}{source.last_attempt_rows != null ? ` · ${source.last_attempt_rows} rows` : ""}</small>}</article>)}</div> : <div className="empty-inline">Source freshness is unavailable. Check the API database connection and ingestion_log access.</div>}</section>
+    <section className="panel"><div className="panel-heading compact"><div><div className="eyebrow">DATA PIPELINE</div><h2>Latest ingestion activity</h2><p>Latest attempt per ingestion job, including failures.</p></div></div>{runJobs.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Job</th><th>Last started</th><th>Status</th><th>Rows</th><th>Message</th></tr></thead><tbody>{runJobs.map((job) => <tr key={job.job}><td className="table-strong">{job.job}</td><td>{formatDateTime(job.started_at)}</td><td><StatusPill status={String(job.status || "").toLowerCase().startsWith("ok") ? "ok" : "degraded"}>{job.status || "unknown"}</StatusPill></td><td>{job.rows_written ?? "—"}</td><td className="job-message">{job.message || "—"}</td></tr>)}</tbody></table></div> : <div className="empty-inline">Ingestion status is not available. Configure DATABASE_URL on the API deployment to enable this view.</div>}</section>
+    <section className="panel"><div className="panel-heading quality-heading"><div><div className="eyebrow">REALIZED FORECAST ERROR</div><h2>Forecast quality by horizon</h2><p>Scores appear after matching observed station values arrive. Lower MAE and RMSE indicate smaller errors.</p></div><div className="quality-filters"><label>Target<select value={qualityFilters.target} onChange={(event) => setQualityFilters((old) => ({ ...old, target: event.target.value }))}>{TARGETS_FALLBACK.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label><label>Station<select value={qualityFilters.station} onChange={(event) => setQualityFilters((old) => ({ ...old, station: event.target.value }))}><option value="">All stations</option>{data.stations.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label></div></div>{performance.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Horizon</th><th>Station</th><th>Samples</th><th>MAE {targetInfo?.unit ? `(${targetInfo.unit})` : ""}</th><th>RMSE</th><th>Mean error</th><th>Range coverage</th><th>Latest actual</th></tr></thead><tbody>{performance.map((row) => <tr key={`${row.station}-${row.horizon}`}><td><span className="horizon-chip">Day {row.horizon}</span></td><td>{row.station}</td><td>{row.sample_count}</td><td>{formatNumber(row.mae, 1)}</td><td>{formatNumber(row.rmse, 1)}</td><td>{formatNumber(row.mean_error, 1)}</td><td>{row.interval_coverage == null ? "—" : `${formatNumber(Number(row.interval_coverage) * 100, 0)}%`}</td><td>{formatDate(row.last_forecast_date, { day: "numeric", month: "short", year: "numeric" })}</td></tr>)}</tbody></table></div> : <div className="empty-inline">No scored forecast samples for this selection yet. The daily rebuild archives predictions; scores populate as observed data becomes available.</div>}</section>
+    <div className="callout-note"><Icon name="alert"/><div><strong>Interpret metrics with the sample count.</strong><p>Each archived prediction is scored only against a later observed value for the same station and target. Interval coverage is the share of observations that fell within the model’s stored lower and upper bounds.</p></div></div>
   </>;
 }
 
@@ -230,11 +250,12 @@ function Footer({ health }) {
   return <footer className="app-footer"><span>© {new Date().getFullYear()} AirGuard · Delhi NCR atmospheric intelligence</span><span><span className={`footer-dot ${health?.status === "ok" ? "green" : "amber"}`}/>{health?.status === "ok" ? "Data pipeline healthy" : health?.status === "demo" ? "Demo dataset" : "Pipeline status requires attention"}</span></footer>;
 }
 
-const initialData = { health: null, stations: [], targets: TARGETS_FALLBACK, forecast: [], history: [], modelInfo: null, weights: null, stationSnapshot: [], cityAqiForecast: [], pmForecast: [], overviewHistory: [], ingestionStatus: [] };
+const initialData = { health: null, stations: [], targets: TARGETS_FALLBACK, forecast: [], history: [], modelInfo: null, weights: null, stationSnapshot: [], cityAqiForecast: [], pmForecast: [], overviewHistory: [], ingestionStatus: [], sourceFreshness: null, forecastPerformance: null };
 
 export default function App() {
   const [page, setPage] = useState("overview");
   const [selections, setSelections] = useState({ station: "city", target: "AQI" });
+  const [qualityFilters, setQualityFilters] = useState({ target: "AQI", station: "" });
   const [data, setData] = useState(initialData);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -246,7 +267,7 @@ export default function App() {
     setError("");
     const safe = async (promise, fallback) => { try { return await promise; } catch (err) { if (err.name === "AbortError") throw err; return fallback; } };
     try {
-      const [health, stations, targets, modelInfo, stationSnapshot, cityAqiForecast, pmForecast, ingestionStatus] = await Promise.all([
+      const [health, stations, targets, modelInfo, stationSnapshot, cityAqiForecast, pmForecast, ingestionStatus, sourceFreshness, forecastPerformance] = await Promise.all([
         safe(api.health({ signal: signal }), { status: "unreachable" }),
         safe(api.stations({ signal: signal }), []),
         safe(api.targets({ signal: signal }), TARGETS_FALLBACK),
@@ -255,6 +276,8 @@ export default function App() {
         safe(api.cityForecast("AQI", { signal: signal }), []),
         safe(api.cityForecast("PM25", { signal: signal }), []),
         safe(api.ingestionStatus({ signal: signal }), []),
+        safe(api.ingestionFreshness({ signal: signal }), null),
+        safe(api.forecastPerformance(qualityFilters.target, qualityFilters.station, 90, { signal: signal }), null),
       ]);
       const target = selections.target;
       const forecastPromise = selections.station === "city" ? api.cityForecast(target, { signal: signal }) : api.stationForecast(selections.station, target, { signal: signal });
@@ -263,7 +286,7 @@ export default function App() {
         safe(forecastPromise, []), safe(historyPromise, []), safe(api.modelWeights(target, { signal: signal }), null),
       ]);
       const overviewHistory = target === "AQI" ? history : await safe(api.cityHistory("AQI", 30, { signal: signal }), []);
-      setData({ health, stations, targets: targets?.length ? targets : TARGETS_FALLBACK, modelInfo, stationSnapshot, cityAqiForecast, pmForecast, ingestionStatus, forecast, history, weights, overviewHistory });
+      setData({ health, stations, targets: targets?.length ? targets : TARGETS_FALLBACK, modelInfo, stationSnapshot, cityAqiForecast, pmForecast, ingestionStatus, sourceFreshness, forecastPerformance, forecast, history, weights, overviewHistory });
       setLastUpdated(new Date());
       if (!forecast.length && health.status === "unreachable") setError("The API is not reachable. Start the backend service and check VITE_API_BASE_URL.");
       else if (!forecast.length) setError("Forecast data is not available yet. Run the feature and forecast pipeline, then refresh this view.");
@@ -275,7 +298,7 @@ export default function App() {
         setRefreshing(false);
       }
     }
-  }, [selections.station, selections.target]);
+  }, [selections.station, selections.target, qualityFilters.target, qualityFilters.station]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -293,7 +316,7 @@ export default function App() {
       {page === "overview" && <OverviewPage data={{ ...data, targets: targetOptions }} selections={selections} setTarget={(target) => setSelections((old) => ({ ...old, target }))} loading={loading} error={error} setPage={setPage}/>}
       {page === "forecast" && <ForecastPage data={{ ...data, targets: targetOptions, stations: data.stations }} selections={selections} setSelections={setSelections} loading={loading} error={error}/>}
       {page === "stations" && <StationsPage data={data} loading={loading} setSelections={setSelections} setPage={setPage}/>}
-      {page === "models" && <ModelsPage data={data}/>}
+      {page === "models" && <ModelsPage data={data} qualityFilters={qualityFilters} setQualityFilters={setQualityFilters}/>}
       {page === "methodology" && <MethodologyPage/>}
       <Footer health={data.health}/>
     </main><div className="mobile-nav" aria-label="Mobile navigation">{NAV.map((item) => <button key={item.id} className={page === item.id ? "active" : ""} onClick={() => setPage(item.id)}><Icon name={item.icon} size={17}/><span>{item.label}</span></button>)}</div></div>

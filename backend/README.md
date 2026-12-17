@@ -39,14 +39,16 @@ Interactive docs: http://localhost:8000/docs
 | GET | `/api/history/city?target=AQI&days=30` | Recent actual Delhi-wide daily values |
 | GET | `/api/model/weights?target=AQI` | Ensemble member weights actually used for the current forecast |
 | GET | `/api/model/info` | When models were last retrained and up to what date |
+| GET | `/api/model/performance?target=AQI&station=Anand%20Vihar&days=90` | Realized forecast MAE, RMSE, bias and interval coverage by horizon (requires `DATABASE_URL`) |
 | GET | `/api/ingestion/status?job=fetch_cpcb` | Recent `ingestion_log` rows (requires `DATABASE_URL`; 503 otherwise) |
 | GET | `/api/ingestion/status/latest-per-job` | Most recent run of every ingestion job at a glance |
+| GET | `/api/ingestion/freshness` | Latest successful ingestion age and freshness status for CPCB snapshot/report, CAMS, FIRMS and Open-Meteo (requires `DATABASE_URL`) |
 
-Every endpoint above (except `/api/ingestion/*`) reads a file already committed by
-`rebuild_forecast.yml` or `retrain_model.yml` -- the API needs no database and no
-ML libraries (xgboost/lightgbm/sklearn) to run. If a file doesn't exist yet, the
-endpoint returns `503` with a message naming the workflow that produces it, not a
-crash.
+Forecast, history, model manifest and model-weight endpoints read files already
+produced by `rebuild_forecast.yml` or `retrain_model.yml`; they need no database
+or ML libraries (xgboost/lightgbm/sklearn). Ingestion status, source freshness and
+forecast performance endpoints require `DATABASE_URL`. If a required file or
+database table is missing, the endpoint returns `503` with a useful message.
 
 ## Configuration
 
@@ -58,7 +60,18 @@ crash.
 | `AIRGUARD_FORECAST_PREFIX` | `airguard/forecasts` | Prefix containing `current.json` and immutable forecast run objects |
 | `AIRGUARD_S3_CACHE_SECONDS` | `30` | In-process cache for the manifest and forecast objects |
 | `AWS_REGION` | unset | AWS region for the S3 client when forecast storage is enabled |
-| `DATABASE_URL` | unset | Same Postgres URL the ingestion scripts use; only needed for `/api/ingestion/*` |
+| `DATABASE_URL` | unset | Same Postgres URL the ingestion scripts use; needed for ingestion observability and forecast-performance endpoints |
+
+The daily forecast rebuild archives station forecasts to Neon using
+`ingestion/record_forecast_quality.py`. It later compares those stored predictions
+with matching station/date observations from the daily feature file. If a rebuild
+is repeated for the same origin date, the archive row is refreshed with that run's
+prediction rather than creating duplicate samples.
+The `/api/model/performance` endpoint reports only forecasts with an observed
+actual value; an empty result means there are no matured scored samples for the
+selected filters yet. Source freshness thresholds are documented with the
+`FRESHNESS_SOURCES` definitions in `backend/app/routers/ingestion.py` and are
+intended as operational indicators, not provider service-level guarantees.
 
 When an AWS role is configured, the forecast rebuild publishes the three CSVs
 under a unique run prefix, then updates `current.json` last. The API follows

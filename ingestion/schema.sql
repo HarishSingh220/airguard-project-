@@ -201,3 +201,31 @@ CREATE TABLE IF NOT EXISTS ingestion_log (
     status       text        NOT NULL,   -- 'ok' or 'error'
     message      text
 );
+
+-- Archived station forecasts and their later observed values. A prediction is
+-- stored when the daily forecast is generated; actual/error columns are filled
+-- only after the forecast date has a real value in daily_features.csv.
+CREATE TABLE IF NOT EXISTS forecast_verification (
+    origin_date       date             NOT NULL,
+    forecast_date     date             NOT NULL,
+    horizon           smallint         NOT NULL,
+    station           text             NOT NULL,
+    target            text             NOT NULL,
+    prediction        double precision NOT NULL,
+    lower_bound       double precision,
+    upper_bound       double precision,
+    actual            double precision,
+    signed_error      double precision,
+    absolute_error    double precision,
+    squared_error     double precision,
+    interval_covered  boolean,
+    scored_at         timestamptz,
+    recorded_at       timestamptz      NOT NULL DEFAULT now(),
+    updated_at        timestamptz      NOT NULL DEFAULT now(),
+    PRIMARY KEY (origin_date, station, target, horizon),
+    CHECK (horizon BETWEEN 1 AND 10),
+    CHECK (forecast_date = origin_date + horizon::integer)
+);
+CREATE INDEX IF NOT EXISTS ix_forecast_verification_metrics
+    ON forecast_verification (target, station, horizon, forecast_date)
+    WHERE actual IS NOT NULL;

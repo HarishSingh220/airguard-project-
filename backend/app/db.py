@@ -1,7 +1,7 @@
 """
 Optional connection to the same PostgreSQL database used by ingestion.
-Only /api/ingestion/status requires it; file-backed forecast endpoints work
-without DATABASE_URL.
+Ingestion observability and realized forecast-performance endpoints use it;
+file-backed forecast endpoints work without DATABASE_URL.
 """
 import os
 from functools import lru_cache
