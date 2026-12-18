@@ -58,6 +58,7 @@
   "d_temperature": "Local weather",
   "d_humidity": "Local weather",
   "d_wind_speed": "Local weather",
+  "d_pressure": "Local weather",
   "city_AQI_today": "City state",
   "city_AQI_lag_1d": "City state",
   "city_AQI_roll_mean_7d": "City state",

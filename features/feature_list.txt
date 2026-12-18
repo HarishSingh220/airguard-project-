@@ -57,6 +57,7 @@ d_PM25_over_PM10
 d_temperature
 d_humidity
 d_wind_speed
+d_pressure
 city_AQI_today
 city_AQI_lag_1d
 city_AQI_roll_mean_7d
