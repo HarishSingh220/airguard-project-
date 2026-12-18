@@ -55,6 +55,8 @@ MAX_FFILL_HOURS = 3
 # original observed values; this never fills across a multi-day outage.
 MAX_DAILY_FEATURE_FFILL_DAYS = 3
 MAX_DERIVED_FEATURE_FFILL_DAYS = 3
+NOX_RATIO_LOOKBACK_DAYS = 30
+NOX_RATIO_MIN_PAIRED_DAYS = 14
 DEAD_LIMIT = 0.5                      # drop a feature if more than this share is missing
 KEEP_SPARSE_PREFIXES = ("viirs_",)    # VIIRS only exists from 2024-01-17; the models handle the gap
 USE_VIIRS = True
@@ -243,12 +245,34 @@ def build_daily(raw, ext, ext_groups):
             d.loc[use_spatial, col] = city_median[use_spatial]
             spatial_fill_counts[col] = int(use_spatial.sum())
 
+    # The live CPCB snapshot currently omits NOx/NO even when it provides NO2.
+    # Estimate only missing NOx predictors from that station's recent measured
+    # NOx:NO2 ratio. The rolling median uses paired observations from prior days
+    # only and requires a meaningful history; observed NOx and future labels stay
+    # untouched. This is a predictor proxy, never an observed value.
+    nox_ratio_fill_count = 0
+    if {"d_NOx", "d_NO2"} <= set(raw_actuals):
+        paired_ratio = raw_actuals["d_NOx"] / raw_actuals["d_NO2"].where(raw_actuals["d_NO2"] > 0)
+        paired_ratio = paired_ratio.replace([np.inf, -np.inf], np.nan)
+        trailing_ratio = paired_ratio.groupby(d["station"], sort=False).transform(
+            lambda s: s.rolling(
+                NOX_RATIO_LOOKBACK_DAYS, min_periods=NOX_RATIO_MIN_PAIRED_DAYS
+            ).median().shift(1)
+        )
+        estimate = d["d_NO2"] * trailing_ratio
+        use_ratio = d["d_NOx"].isna() & d["d_NO2"].notna() & trailing_ratio.notna()
+        if use_ratio.any():
+            d.loc[use_ratio, "d_NOx"] = estimate[use_ratio]
+            nox_ratio_fill_count = int(use_ratio.sum())
+
     # Then carry a station's most recent value through brief remaining gaps.
     d[actual_cols] = d.groupby("station", sort=False)[actual_cols].transform(
         lambda s: s.ffill(limit=MAX_DAILY_FEATURE_FFILL_DAYS)
     )
     if spatial_fill_counts:
         print("Same-day spatial median predictor fills:", spatial_fill_counts)
+    if nox_ratio_fill_count:
+        print(f"NOx predictor values estimated from prior 30-day NOx:NO2 ratios: {nox_ratio_fill_count}")
 
     def gcol(col):
         return d.groupby("station")[col]
