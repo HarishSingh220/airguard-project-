@@ -208,7 +208,13 @@ def main():
         print("SKIP: no rows in the live-tail window yet")
         return 0
 
-    feature_cols = [c for c in df.columns if c not in ("date", "station") and not c.startswith("target")]
+    # Check the predictors actually passed to the production models. The CSV also
+    # carries raw observed values and labels for display/scoring; their missingness
+    # is expected and must not be confused with model-input missingness.
+    feature_cols = [
+        c.strip() for c in FEATURE_LIST_PATH.read_text().splitlines()
+        if c.strip() and c.strip() in df.columns
+    ]
     tail_missing = tail[feature_cols].isna().mean()
     hist_missing = hist[feature_cols].isna().mean() if not hist.empty else pd.Series(0.0, index=feature_cols)
 

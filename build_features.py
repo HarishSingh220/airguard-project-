@@ -54,6 +54,7 @@ MAX_FFILL_HOURS = 3
 # brief CPCB reporting gaps. Targets and missingness diagnostics always use the
 # original observed values; this never fills across a multi-day outage.
 MAX_DAILY_FEATURE_FFILL_DAYS = 3
+MAX_DERIVED_FEATURE_FFILL_DAYS = 3
 DEAD_LIMIT = 0.5                      # drop a feature if more than this share is missing
 KEEP_SPARSE_PREFIXES = ("viirs_",)    # VIIRS only exists from 2024-01-17; the models handle the gap
 USE_VIIRS = True
@@ -80,6 +81,12 @@ TARGETS = {
     "O3_8H": ("target_o3max8_h", "d_O3_max8h"),
     "NOx": ("target_nox_h", "d_NOx"),
 }
+
+# Preserve the measured daily values separately from the causal imputations used
+# by predictors. Consumers that display history or score forecasts must use these.
+OBSERVED_COLUMNS = {c: f"obs_{c}" for c in [
+    "d_AQI", "d_PM25", "d_O3", "d_O3_max8h", "d_NOx",
+]}
 
 # External daily columns for which "change since yesterday" and a 3-day mean are added
 DYNAMIC_EXT = ["pblh_mean", "inv_surface_night", "inv_hours_frac", "vent_mean", "pressure_mean",
@@ -209,9 +216,22 @@ def build_daily(raw, ext, ext_groups):
     # be shifted from these untouched raw values.
     actual_cols = [c for c in d.columns if c.startswith("d_")]
     raw_actuals = {c: d[c].copy() for c in actual_cols}
+    for col, observed_col in OBSERVED_COLUMNS.items():
+        if col in raw_actuals:
+            d[observed_col] = raw_actuals[col]
     d[actual_cols] = d.groupby("station", sort=False)[actual_cols].transform(
         lambda s: s.ffill(limit=MAX_DAILY_FEATURE_FFILL_DAYS)
     )
+    # A station-specific NOx gap can be covered by the same-day Delhi median
+    # when most stations reported. This is a predictor fallback only: require
+    # three measured stations, preserve the station reading when present, and
+    # keep obs_d_NOx / target labels untouched for history and scoring.
+    if "d_NOx" in d.columns:
+        observed_nox = raw_actuals["d_NOx"]
+        nox_median = observed_nox.groupby(d["date"], sort=False).transform("median")
+        nox_coverage = observed_nox.groupby(d["date"], sort=False).transform("count")
+        use_spatial = d["d_NOx"].isna() & (nox_coverage >= 3)
+        d.loc[use_spatial, "d_NOx"] = nox_median[use_spatial]
 
     def gcol(col):
         return d.groupby("station")[col]
@@ -329,6 +349,23 @@ def build_daily(raw, ext, ext_groups):
         target_source = raw_actuals.get(actual, d[actual])
         for hh in range(1, FORECAST_HORIZON + 1):
             d[f"{prefix}{hh}"] = target_source.groupby(d["station"]).shift(-hh)
+
+    # Apply one short, causal fill to derived predictors (lags, rolling windows,
+    # external drivers and interactions). Direct daily measurements already had
+    # their own bounded fill above. Never fill labels, observed values, calendar
+    # fields, or data-quality flags; those either represent truth or should expose
+    # a source gap. Grouping by station preserves the row's spatial identity.
+    direct_daily = set(actual_cols)
+    derived = [
+        col for col in groups
+        if col in d.columns
+        and col not in direct_daily
+        and groups[col] not in ("Calendar", "Data quality")
+    ]
+    if derived:
+        d[derived] = d.groupby("station", sort=False)[derived].transform(
+            lambda s: s.ffill(limit=MAX_DERIVED_FEATURE_FFILL_DAYS)
+        )
 
     return d, groups
 
@@ -486,18 +523,19 @@ def main():
     daily, groups = build_daily(raw, ext, ext_groups)
     feats, groups = finalise(daily, groups)
 
-    actuals = [a for _, a in TARGETS.values()]
+    actuals = [c for c in daily.columns if c.startswith("d_")]
+    observed = [c for c in OBSERVED_COLUMNS.values() if c in daily.columns]
     target_cols = [c for c in daily.columns if c.startswith("target")]
     # Station-measured same-day weather, saved for the coupling analysis (not model features unless listed in groups)
     obs_extra = [c for c in ["d_solar_radiation", "d_temperature", "d_wind_speed", "d_humidity", "d_total_rainfall"]
                  if c in daily.columns]
-    keep = list(dict.fromkeys(["station", "date"] + feats + actuals + obs_extra + target_cols))
+    keep = list(dict.fromkeys(["station", "date"] + feats + actuals + observed + obs_extra + target_cols))
     try:
         daily[keep].to_csv(OUT_DIR / "daily_features.csv", index=False)
         (OUT_DIR / "feature_list.txt").write_text("\n".join(feats))
         (OUT_DIR / "feature_groups.json").write_text(json.dumps(groups, indent=2))
         (OUT_DIR / "targets.json").write_text(json.dumps(
-            {k: {"prefix": p, "actual": a} for k, (p, a) in TARGETS.items()}, indent=2))
+            {k: {"prefix": p, "actual": OBSERVED_COLUMNS.get(a, a)} for k, (p, a) in TARGETS.items()}, indent=2))
         ext.to_csv(OUT_DIR / "met_daily_same_day.csv")
     except OSError as exc:
         raise OSError(f"Could not write outputs to {OUT_DIR}: {exc}") from exc

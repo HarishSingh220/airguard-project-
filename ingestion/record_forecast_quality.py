@@ -21,11 +21,11 @@ from db import get_engine, init_schema, log_run  # noqa: E402
 FORECAST_PATH = ROOT / "outputs" / "forecast_10d_station_final.csv"
 DAILY_FEATURES_PATH = ROOT / "features" / "daily_features.csv"
 ACTUAL_COLUMNS = {
-    "AQI": "d_AQI",
-    "PM25": "d_PM25",
-    "O3": "d_O3",
-    "O3_8H": "d_O3_max8h",
-    "NOx": "d_NOx",
+    "AQI": "obs_d_AQI",
+    "PM25": "obs_d_PM25",
+    "O3": "obs_d_O3",
+    "O3_8H": "obs_d_O3_max8h",
+    "NOx": "obs_d_NOx",
 }
 
 ARCHIVE_SQL = text("""

@@ -70,11 +70,11 @@ STATION_COORDS = {
 
 # target name -> (same-day actual column in daily_features.csv, display unit)
 TARGET_INFO = {
-    "AQI": {"actual_col": "d_AQI", "unit": "index", "label": "Air Quality Index"},
-    "PM25": {"actual_col": "d_PM25", "unit": "ug/m3", "label": "PM2.5"},
-    "O3": {"actual_col": "d_O3", "unit": "ug/m3", "label": "Ozone (daily mean)"},
-    "O3_8H": {"actual_col": "d_O3_max8h", "unit": "ug/m3", "label": "Ozone (8h max)"},
-    "NOx": {"actual_col": "d_NOx", "unit": "ug/m3", "label": "NOx"},
+    "AQI": {"actual_col": "obs_d_AQI", "unit": "index", "label": "Air Quality Index"},
+    "PM25": {"actual_col": "obs_d_PM25", "unit": "ug/m3", "label": "PM2.5"},
+    "O3": {"actual_col": "obs_d_O3", "unit": "ug/m3", "label": "Ozone (daily mean)"},
+    "O3_8H": {"actual_col": "obs_d_O3_max8h", "unit": "ug/m3", "label": "Ozone (8h max)"},
+    "NOx": {"actual_col": "obs_d_NOx", "unit": "ug/m3", "label": "NOx"},
 }
 
 CPCB_CATEGORY_COLORS = {
