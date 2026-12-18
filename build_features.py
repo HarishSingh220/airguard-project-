@@ -70,6 +70,12 @@ POLLUTANTS = ["PM25", "PM10", "NO", "NO2", "NOx", "NH3", "SO2", "CO", "O3", "Ben
 AQI_POLLUTANTS = ["PM25", "PM10", "NO2", "SO2", "NH3", "CO", "O3"]
 LOCAL_WEATHER = ["temperature", "humidity", "wind_speed", "wind_direction", "pressure",
                  "solar_radiation", "total_rainfall"]
+SPATIAL_MEDIAN_COLUMNS = (
+    [f"d_{name}" for name in POLLUTANTS]
+    + ["d_AQI", "d_O3_max8h"]
+    + [f"d_{name}" for name in LOCAL_WEATHER
+       if name not in ("wind_direction", "total_rainfall")]
+)
 DROP_COLS = ["O_Xylene", "Eth_Benzene", "MP_Xylene", "Xylene", "rainfall",
              "vertical_wind_speed", "source_file", "city"]
 
@@ -85,7 +91,7 @@ TARGETS = {
 # Preserve the measured daily values separately from the causal imputations used
 # by predictors. Consumers that display history or score forecasts must use these.
 OBSERVED_COLUMNS = {c: f"obs_{c}" for c in [
-    "d_AQI", "d_PM25", "d_O3", "d_O3_max8h", "d_NOx",
+    "d_AQI", "d_O3_max8h", *[f"d_{name}" for name in POLLUTANTS + LOCAL_WEATHER],
 ]}
 
 # External daily columns for which "change since yesterday" and a 3-day mean are added
@@ -219,19 +225,30 @@ def build_daily(raw, ext, ext_groups):
     for col, observed_col in OBSERVED_COLUMNS.items():
         if col in raw_actuals:
             d[observed_col] = raw_actuals[col]
+    spatial_fill_counts = {}
+    # For scalar station measurements, a same-day city median is a reasonable
+    # predictor fallback when at least three stations actually reported. Keep
+    # existing station readings; wind direction (circular) and rainfall
+    # (localized) are excluded. Use raw observations to calculate coverage and
+    # medians, before temporal imputation, so carried values cannot inflate it.
+    for col in SPATIAL_MEDIAN_COLUMNS:
+        if col not in raw_actuals:
+            continue
+        observed = raw_actuals[col]
+        by_date = observed.groupby(d["date"], sort=False)
+        city_median = by_date.transform("median")
+        station_count = by_date.transform("count")
+        use_spatial = d[col].isna() & (station_count >= 3)
+        if use_spatial.any():
+            d.loc[use_spatial, col] = city_median[use_spatial]
+            spatial_fill_counts[col] = int(use_spatial.sum())
+
+    # Then carry a station's most recent value through brief remaining gaps.
     d[actual_cols] = d.groupby("station", sort=False)[actual_cols].transform(
         lambda s: s.ffill(limit=MAX_DAILY_FEATURE_FFILL_DAYS)
     )
-    # A station-specific NOx gap can be covered by the same-day Delhi median
-    # when most stations reported. This is a predictor fallback only: require
-    # three measured stations, preserve the station reading when present, and
-    # keep obs_d_NOx / target labels untouched for history and scoring.
-    if "d_NOx" in d.columns:
-        observed_nox = raw_actuals["d_NOx"]
-        nox_median = observed_nox.groupby(d["date"], sort=False).transform("median")
-        nox_coverage = observed_nox.groupby(d["date"], sort=False).transform("count")
-        use_spatial = d["d_NOx"].isna() & (nox_coverage >= 3)
-        d.loc[use_spatial, "d_NOx"] = nox_median[use_spatial]
+    if spatial_fill_counts:
+        print("Same-day spatial median predictor fills:", spatial_fill_counts)
 
     def gcol(col):
         return d.groupby("station")[col]
