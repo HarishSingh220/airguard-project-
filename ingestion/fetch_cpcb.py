@@ -75,15 +75,19 @@ POLLUTANT_MAP = {
 assert all(k == k.upper() for k in POLLUTANT_MAP), "POLLUTANT_MAP keys must be upper-case"
 
 
-def fetch_all_records(state="Delhi"):
+def _fetch_pages(state=None):
     url = request_url()
-    print(f"fetching via proxy {CPCB_PROXY_URL}" if CPCB_PROXY_URL else "fetching api.data.gov.in directly")
     records, offset = [], 0
+    last_payload = {}
     while True:
-        resp = get_with_retry(url, params={
+        params = {
             "api-key": CPCB_API_KEY, "format": "json", "limit": PAGE_SIZE, "offset": offset,
-            "filters[state]": state,
-        }, timeout=30, max_attempts=8, backoff=10.0)
+        }
+        if state:
+            params["filters[state]"] = state
+        resp = get_with_retry(
+            url, params=params, timeout=30, max_attempts=8, backoff=10.0,
+        )
         resp.raise_for_status()
         try:
             payload = resp.json()
@@ -92,14 +96,61 @@ def fetch_all_records(state="Delhi"):
                 f"data.gov.in response at offset {offset} was not valid JSON ({exc}): "
                 f"{resp.text[:200]!r}"
             ) from exc
+        if not isinstance(payload, dict):
+            raise RuntimeError(
+                f"data.gov.in response at offset {offset} was not a JSON object "
+                f"(received {type(payload).__name__})"
+            )
+        last_payload = payload
         batch = payload.get("records", [])
+        if not isinstance(batch, list):
+            raise RuntimeError(
+                f"data.gov.in response at offset {offset} had invalid records "
+                f"type {type(batch).__name__}; payload keys: {sorted(payload)}"
+            )
         if not batch:
             break
         records.extend(batch)
         offset += PAGE_SIZE
         if len(batch) < PAGE_SIZE:
             break
-    return records
+    return records, last_payload
+
+
+def _payload_summary(payload):
+    """Expose response shape in diagnostics without logging credentials or URLs."""
+    return {
+        "status": payload.get("status"),
+        "total": payload.get("total"),
+        "count": payload.get("count"),
+        "keys": sorted(payload.keys()),
+    }
+
+
+def fetch_all_records(state="Delhi"):
+    print(f"fetching via proxy {CPCB_PROXY_URL}" if CPCB_PROXY_URL else "fetching api.data.gov.in directly")
+    records, filtered_payload = _fetch_pages(state)
+    if records:
+        return records
+
+    # The provider has intermittently returned an empty result for the Delhi
+    # server-side filter while the resource itself is still populated. Retry
+    # once without that filter and let build_dataframe select our configured
+    # station names locally.
+    print(
+        "CPCB returned no records for the Delhi server-side filter; "
+        "retrying the resource without that filter."
+    )
+    records, unfiltered_payload = _fetch_pages()
+    if records:
+        return records
+
+    raise RuntimeError(
+        "data.gov.in returned no records with or without the Delhi filter. "
+        "No database upsert was attempted. Response summaries: "
+        f"filtered={_payload_summary(filtered_payload)}, "
+        f"unfiltered={_payload_summary(unfiltered_payload)}"
+    )
 
 
 def parse_timestamp(s):
@@ -180,12 +231,6 @@ def main():
     init_schema(engine)
     started = datetime.now(timezone.utc)
     try:
-        if not records:
-            message = "data.gov.in returned no records for the Delhi filter; no rows inserted."
-            log_run(engine, "fetch_cpcb", started, datetime.now(timezone.utc), 0, "ok", message)
-            print(message)
-            return
-
         df = build_dataframe(records, station_lookup)
         if df.empty:
             diagnostic = _record_diagnostic(records)
