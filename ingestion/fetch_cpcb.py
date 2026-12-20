@@ -75,7 +75,7 @@ POLLUTANT_MAP = {
 assert all(k == k.upper() for k in POLLUTANT_MAP), "POLLUTANT_MAP keys must be upper-case"
 
 
-def _fetch_pages(state=None):
+def _fetch_pages(filter_field=None, filter_value=None):
     url = request_url()
     records, offset = [], 0
     last_payload = {}
@@ -83,8 +83,8 @@ def _fetch_pages(state=None):
         params = {
             "api-key": CPCB_API_KEY, "format": "json", "limit": PAGE_SIZE, "offset": offset,
         }
-        if state:
-            params["filters[state]"] = state
+        if filter_field and filter_value:
+            params[f"filters[{filter_field}]"] = filter_value
         resp = get_with_retry(
             url, params=params, timeout=30, max_attempts=8, backoff=10.0,
         )
@@ -129,7 +129,7 @@ def _payload_summary(payload):
 
 def fetch_all_records(state="Delhi"):
     print(f"fetching via proxy {CPCB_PROXY_URL}" if CPCB_PROXY_URL else "fetching api.data.gov.in directly")
-    records, filtered_payload = _fetch_pages(state)
+    records, filtered_payload = _fetch_pages("state", state)
     if records:
         return records
 
@@ -151,6 +151,24 @@ def fetch_all_records(state="Delhi"):
         f"filtered={_payload_summary(filtered_payload)}, "
         f"unfiltered={_payload_summary(unfiltered_payload)}"
     )
+
+
+def diagnose_filters(state="Delhi"):
+    """Compare CPCB filter variants without opening a database connection."""
+    print(f"CPCB filter diagnostic via {'proxy' if CPCB_PROXY_URL else 'direct API'}")
+    for field in ("state", "State", "city", None):
+        label = f"filters[{field}]={state}" if field else "unfiltered"
+        records, payload = _fetch_pages(field, state) if field else _fetch_pages()
+        stations = sorted({(r.get("station") or "").strip() for r in records})
+        print({
+            "query": label,
+            "status": payload.get("status"),
+            "total": payload.get("total"),
+            "count": payload.get("count"),
+            "records_fetched": len(records),
+            "station_count": len(stations),
+            "station_sample": stations[:12],
+        })
 
 
 def parse_timestamp(s):
@@ -219,6 +237,9 @@ def main():
         raise RuntimeError("CPCB_API_KEY is not set. Request your own key at data.gov.in "
                             "(My Account -> API key) and set it as an environment variable / "
                             "GitHub Actions secret -- see config.py.")
+    if "--diagnose-filters" in sys.argv:
+        diagnose_filters()
+        return
     station_lookup = {v["cpcb_name"]: k for k, v in STATIONS.items()}
     records = fetch_all_records()
     seen_stations = sorted({(r.get("station") or "").strip() for r in records})

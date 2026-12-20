@@ -21,6 +21,12 @@ on:
   schedule:
     - cron: "*/15 * * * *"   # every 15 minutes, UTC
   workflow_dispatch: {}      # lets you trigger a run manually from the Actions tab
+  # Run a read-only filter diagnostic after changes to the CPCB fetch logic.
+  push:
+    branches: [main]
+    paths:
+      - "ingestion/fetch_cpcb.py"
+      - ".github/workflows/ingest_cpcb.yml"
 
 # If a scheduled trigger is ever delayed (GitHub Actions does not guarantee
 # exact cron timing, especially under load) and a previous run is still
@@ -57,8 +63,16 @@ jobs:
             grep -E "Trying|Connected|timed out|Failed" || true
 
       - name: Fetch CPCB
+        if: github.event_name != 'push'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CPCB_API_KEY: ${{ secrets.CPCB_API_KEY }}
           CPCB_PROXY_URL: ${{ secrets.CPCB_PROXY_URL }}
         run: python fetch_cpcb.py
+
+      - name: Diagnose CPCB filter variants without database writes
+        if: github.event_name == 'push'
+        env:
+          CPCB_API_KEY: ${{ secrets.CPCB_API_KEY }}
+          CPCB_PROXY_URL: ${{ secrets.CPCB_PROXY_URL }}
+        run: python fetch_cpcb.py --diagnose-filters
