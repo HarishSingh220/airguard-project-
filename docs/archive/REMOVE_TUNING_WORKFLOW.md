@@ -16,8 +16,8 @@ its `RUN_TUNING` and `RUN_SHAP` switches are off by default.
 Full tuning is available only as a local command:
 
 ```powershell
-python build_features.py
-python tune_parameters_offline.py --trials 10
+python modeling/build_features.py
+python modeling/tune_parameters_offline.py --trials 10
 ```
 
 It writes candidate parameter/weight JSONs and a tuning report to

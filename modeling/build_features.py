@@ -4,13 +4,13 @@ Daily feature table for Delhi AQI forecasting, 1 to 10 days ahead, built only fr
 
 Inputs (repository root)
 ------------------------
-final_delhi_dataset.csv                 hourly station data (pollutants, local weather)
-era5_surface_hourly_ist.csv             ERA5 surface and boundary layer, hourly, IST
-era5_pressure_levels_6h_ist.csv         ERA5 13 pressure levels, 6-hourly, IST
-era5_pressure_levels_12h_ist.csv        ERA5 700/800/900 hPa on a 4-point grid, 12-hourly, IST
-cams_3h_ist.csv                         CAMS aerosol and composition, 3-hourly, IST
-fire_daily_features.csv                 FIRMS MODIS (2022+) and VIIRS (2024-01-17+) daily features
-(era5_daily_features.csv and cams_daily_ist.csv are exact daily aggregates of the files above
+data/processed/stations/final_delhi_dataset.csv                 hourly station data (pollutants, local weather)
+data/processed/era5/era5_surface_hourly_ist.csv             ERA5 surface and boundary layer, hourly, IST
+data/processed/era5/era5_pressure_levels_6h_ist.csv         ERA5 13 pressure levels, 6-hourly, IST
+data/processed/era5/era5_pressure_levels_12h_ist.csv        ERA5 700/800/900 hPa on a 4-point grid, 12-hourly, IST
+data/processed/cams/cams_3h_ist.csv                         CAMS aerosol and composition, 3-hourly, IST
+data/processed/firms/fire_daily_features.csv                 FIRMS MODIS (2022+) and VIIRS (2024-01-17+) daily features
+(data/processed/era5/era5_daily_features.csv and data/processed/cams/cams_daily_ist.csv are exact daily aggregates of the files above
  and are used only as consistency checks.)
 
 Outputs (folder features/)
@@ -44,7 +44,7 @@ import era5_inputs as ei
 import fire_inputs as fi
 from io_utils import DataFileError, read_csv_checked
 
-DATA_CSV = Path("final_delhi_dataset.csv")
+DATA_CSV = Path("data/processed/stations/final_delhi_dataset.csv")
 OUT_DIR = Path("features")
 
 FORECAST_HORIZON = 10
@@ -524,7 +524,7 @@ def main():
     complete_days = best_station_hours[best_station_hours >= MIN_HOURS_PER_DAY].index
     data_end = complete_days.max() if len(complete_days) else raw["timestamp"].max().normalize() - pd.Timedelta(days=1)
     if data_end > PERIOD_END:
-        # Live ingestion extends final_delhi_dataset.csv past the original 2025-12-31 default;
+        # Live ingestion extends data/processed/stations/final_delhi_dataset.csv past the original 2025-12-31 default;
         # follow it rather than silently truncating new days. Never moves PERIOD_END earlier.
         print(f"Extending PERIOD_END from {PERIOD_END.date()} to {data_end.date()} (latest COMPLETE day of station data)")
         PERIOD_END = data_end

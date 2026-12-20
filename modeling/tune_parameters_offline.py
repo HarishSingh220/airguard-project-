@@ -38,7 +38,7 @@ def load_model_common():
         import model_common as model_common_module
     except Exception as exc:  # model_common validates generated feature files on import
         raise SystemExit(
-            "Could not load the production feature schema. Run `python build_features.py` "
+            "Could not load the production feature schema. Run `python modeling/build_features.py` "
             "from the repository root first, and verify features/daily_features.csv, "
             f"features/targets.json and features/feature_list.txt exist. Details: {exc}"
         ) from exc

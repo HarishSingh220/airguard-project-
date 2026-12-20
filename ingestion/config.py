@@ -57,7 +57,7 @@ CPCB_API_KEY = os.environ.get("CPCB_API_KEY", "")
 
 # The five stations build_features.py already knows, with the station name used
 # by the CPCB dashboard/API (edit STATION_CPCB_NAME if your station list differs
-# from what final_delhi_dataset.csv already uses).
+# from what data/processed/stations/final_delhi_dataset.csv already uses).
 STATIONS = {
     "Anand Vihar": {"lat": 28.6469, "lon": 77.3158, "cpcb_name": "Anand Vihar, Delhi - DPCC",
                     "cpcb_report_id": "site_301", "cpcb_report_name": "Anand Vihar, Delhi - DPCC"},
@@ -79,7 +79,7 @@ DELHI_LAT, DELHI_LON = 28.6139, 77.2090
 
 # Punjab-Haryana-Delhi NCR bounding box for FIRMS fire detections
 # (west, south, east, north), matching the belt build_features.py expects
-# fire_daily_features.csv to already summarise.
+# data/processed/firms/fire_daily_features.csv to already summarise.
 FIRE_BBOX = (73.5, 27.5, 78.5, 32.5)
 
 # 1-degree box (N, W, S, E) around the Delhi centroid, used by both ADS CAMS

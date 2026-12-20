@@ -6,28 +6,27 @@ This repository contains the Python ingestion and modeling pipeline, a read-only
 
 ## Start here
 
-- **[Production deployment runbook (existing Neon data + prior training/ingestion)](DEPLOYMENT_RUNBOOK.md)** — recommended order for this deployment; avoids repeating historical migrations and retraining.
-- **[Patch merge and deployment audit](PATCH_MERGE_REPORT.md)** — merged-file decisions, test results and remaining blockers.
-- **[Development and deployment reference](DEVELOPMENT_AND_DEPLOYMENT_GUIDE.md)** — full Windows setup, PostgreSQL/Neon, R2, historical migration, GitHub Actions, MLflow, Render and Vercel deployment.
-- **[MLflow guide](MLFLOW_GUIDE.md)** — PostgreSQL tracking/registry, S3-compatible artifact storage and model aliases.
-- **[Project data status](PROJECT_DATA_STATUS.md)** — important note about model binaries, demo outputs and the historical data bundle.
-- **[Final verification](FINAL_VERIFICATION.md)** — checks that passed, blockers and what still needs a credentialed deployment test.
-- **[Final project audit](FINAL_PROJECT_AUDIT.md)** — source-level fixes and verification boundaries.
+- **[Production deployment runbook](docs/DEPLOYMENT_RUNBOOK.md)** — deployment steps and operational checks.
+- **[Development and deployment guide](docs/DEVELOPMENT_AND_DEPLOYMENT_GUIDE.md)** — local setup, data migration, GitHub Actions and hosting.
+- **[MLflow guide](docs/MLFLOW_GUIDE.md)** — tracking, model registry and artifact storage.
 
 ## Architecture
 
 | Area | Location |
 |---|---|
-| Forecast feature generation | `build_features.py`, `features/` |
+| Forecast feature generation | `modeling/build_features.py`, `features/` |
 | Live and historical ingestion | `ingestion/` |
+| Historical and exported data | `data/raw/`, `data/processed/` |
+| Temporary ingestion exports | `data/cache/` (ignored by Git) |
 | Fixed production hyperparameters/weights | `params/` |
-| Joblib production retraining | `train_production_models.py` |
-| Daily joblib inference | `predict_forecast.py` |
-| Optional MLflow registry inference | `predict_forecast_mlflow.py` |
-| MLflow integration | `mlflow_utils.py`, `MLFLOW_GUIDE.md` |
+| Joblib production retraining | `modeling/train_production_models.py` |
+| Daily joblib inference | `modeling/predict_forecast.py` |
+| Optional MLflow registry inference | `modeling/predict_forecast_mlflow.py` |
+| MLflow integration | `modeling/mlflow_utils.py`, `docs/MLFLOW_GUIDE.md` |
 | FastAPI API | `backend/app/` |
 | React/Vite frontend | `frontend/` |
 | GitHub Actions | `.github/workflows/` |
+| Documentation | `docs/` (`docs/archive/` contains historical audits and patch notes) |
 
 ## Local development (Windows PowerShell)
 
@@ -66,7 +65,7 @@ Open `http://localhost:5173`; FastAPI docs are at `http://localhost:8000/docs`.
 3. `rebuild_forecast.yml` — daily feature/forecast refresh using existing `.joblib` models.
 4. `retrain_model.yml` — daily 30-day due-check; when due, refit with the fixed committed parameter JSONs and log to MLflow only when an AWS role is configured. Otherwise it reports a skip and keeps using the committed models.
 
-There is no automated hyperparameter-tuning workflow. `tune_parameters_offline.py` is local-only and writes preview candidates under `outputs/parameter_tuning_preview/`; it never overwrites `params/`.
+There is no automated hyperparameter-tuning workflow. `modeling/tune_parameters_offline.py` is local-only and writes preview candidates under `outputs/parameter_tuning_preview/`; it never overwrites `params/`.
 
 ## Important data/model note
 

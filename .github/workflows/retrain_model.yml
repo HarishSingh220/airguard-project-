@@ -85,7 +85,7 @@ jobs:
 
       - name: Build feature table
         if: steps.gate.outputs.due == 'true' && steps.s3_credentials.outputs.available == 'true'
-        run: python build_features.py
+        run: python modeling/build_features.py
 
       - name: Validate feature quality
         if: steps.gate.outputs.due == 'true' && steps.s3_credentials.outputs.available == 'true'
@@ -102,7 +102,7 @@ jobs:
           AWS_DEFAULT_REGION: ap-southeast-2
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        run: python train_production_models.py
+        run: python modeling/train_production_models.py
 
       - name: Commit retrained production models
         if: steps.gate.outputs.due == 'true' && steps.s3_credentials.outputs.available == 'true'

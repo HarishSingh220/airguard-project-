@@ -94,7 +94,7 @@ def build_request(kind, lo, hi):
             "pressure_level": ["700", "850", "925"],  # extra levels per variable are harmless, just unused
             "variable": ["specific_humidity", "vertical_velocity"],
             "year": years, "month": months, "day": days,
-            "time": ["00:00", "06:00", "12:00", "18:00"],  # matches era5_pressure_levels_6h_ist.csv's own grid
+            "time": ["00:00", "06:00", "12:00", "18:00"],  # matches data/processed/era5/era5_pressure_levels_6h_ist.csv's own grid
         }
     if kind == "cams-no2-o3":
         box = CAMS_BBOX

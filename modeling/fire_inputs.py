@@ -1,6 +1,6 @@
 """
 fire_inputs.py
-Daily FIRMS stubble-fire features, read from the precomputed fire_daily_features.csv
+Daily FIRMS stubble-fire features, read from the precomputed data/processed/firms/fire_daily_features.csv
 (MODIS from 2022-01-01, VIIRS from 2024-01-17; columns before that are NaN, not zero).
 
 The *_ti columns are the transport-weighted fire indices already computed with the day's wind.
@@ -16,7 +16,7 @@ import pandas as pd
 
 from io_utils import read_csv_checked
 
-FIRE_DAILY_CSV = Path("fire_daily_features.csv")
+FIRE_DAILY_CSV = Path("data/processed/firms/fire_daily_features.csv")
 FAMILY = "Stubble fires"
 
 

@@ -13,7 +13,7 @@ with observed ones as time passes (the upsert in db.py is keyed on valid_time).
 
 Column-name note: these tables deliberately keep Open-Meteo's own field names
 (temperature_2m, boundary_layer_height, ...), NOT the era5_* names
-era5_inputs.py reads from era5_surface_hourly_ist.csv. export_for_modeling.py
+era5_inputs.py reads from data/processed/era5/era5_surface_hourly_ist.csv. export_for_modeling.py
 derives the era5_* names (including era5_inv_surface, era5_inv_deep,
 era5_lapse_925_700, era5_ventilation, u10/v10/u925/v925), with the formulas
 documented there, because the original CSVs' own builder was not available

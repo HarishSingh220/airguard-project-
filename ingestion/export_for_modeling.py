@@ -6,13 +6,13 @@ read, so the feature pipeline, the v9 notebook and the dashboard do not need to
 change at all. Run this before build_features.py in the daily rebuild workflow.
 
 What each output covers:
-    final_delhi_dataset.csv            historical station_hourly_hist, extended
+    data/processed/stations/final_delhi_dataset.csv            historical station_hourly_hist, extended
                                        with cpcb_hourly reshaped to the same wide
                                        columns, up to "now"
-    era5_surface_hourly_ist.csv        historical era5_surface_hist, extended with
+    data/processed/era5/era5_surface_hourly_ist.csv        historical era5_surface_hist, extended with
                                        weather_surface_hourly (observed hours only,
                                        is_forecast = false) renamed to era5_* columns
-    era5_pressure_levels_6h_ist.csv    historical era5_pressure6h_hist, extended with
+    data/processed/era5/era5_pressure_levels_6h_ist.csv    historical era5_pressure6h_hist, extended with
                                        weather_pressure_hourly (observed hours only).
                                        q (specific humidity) and w (vertical velocity)
                                        are NOT available from Open-Meteo's general
@@ -20,24 +20,24 @@ What each output covers:
                                        tail; features built only from them
                                        (q925_lag1d, ua_w850_lag1d, ...) will have more
                                        missing values after the historical cutoff.
-    era5_pressure_levels_12h_ist.csv   historical only (era5_pressure12h_hist).
+    data/processed/era5/era5_pressure_levels_12h_ist.csv   historical only (era5_pressure12h_hist).
                                        There is no live 4-point-grid equivalent here,
                                        so ua12_* features go to NaN beyond the
                                        historical period and may get dropped by
                                        build_features.py's DEAD_LIMIT if that pulls
                                        their missing share over 50%.
-    cams_3h_ist.csv                    historical cams_3h_hist, extended with
+    data/processed/cams/cams_3h_ist.csv                    historical cams_3h_hist, extended with
                                        cams_hourly (observed hours only)
-    live_fire_modis.csv,
-    live_fire_viirs.csv                fire_detections_raw split by instrument and
+    data/cache/firms/live_fire_modis.csv,
+    data/cache/firms/live_fire_viirs.csv                fire_detections_raw split by instrument and
                                        reshaped to exactly match
-                                       fire_archive_M-C61_817146.csv /
-                                       fire_nrt_J2V-C2_817148.csv's own columns. Run
+                                       data/raw/firms/fire_archive_M-C61_817146.csv /
+                                       data/raw/firms/fire_nrt_J2V-C2_817148.csv's own columns. Run
                                        ingestion/rebuild_fire_daily.py next: it
                                        concatenates each with its historical file and
                                        calls fire_features.fire_daily() unchanged to
-                                       regenerate fire_daily_features.csv.
-    weather_forecast_future.csv        the forward-looking (is_forecast = true) rows
+                                       regenerate data/processed/firms/fire_daily_features.csv.
+    data/cache/weather/weather_forecast_future_*.csv the forward-looking (is_forecast = true) rows
                                        from weather_surface_hourly, weather_pressure_hourly
                                        and cams_hourly, kept separate. Not read by
                                        build_features.py; exported for a future
@@ -45,7 +45,7 @@ What each output covers:
 
 A small physics note on the derived era5_* columns: era5_inv_surface,
 era5_inv_deep, era5_lapse_925_700 and era5_ventilation were pre-computed
-upstream of the original era5_surface_hourly_ist.csv by a builder this project
+upstream of the original data/processed/era5/era5_surface_hourly_ist.csv by a builder this project
 did not have access to, so their exact formulas are not known here. The
 formulas below are a reasonable physical approximation (documented inline) but
 may not match the historical file's values exactly; expect a small, visible
@@ -55,19 +55,20 @@ field, so they should not show a boundary step.
 """
 import numpy as np
 import pandas as pd
+from pathlib import Path
 from sqlalchemy import text
 
 from config import PRESSURE_LEVELS
 from db import get_engine
 
 OUT = {
-    "station": "final_delhi_dataset.csv",
-    "era5_surface": "era5_surface_hourly_ist.csv",
-    "era5_pressure6h": "era5_pressure_levels_6h_ist.csv",
-    "era5_pressure12h": "era5_pressure_levels_12h_ist.csv",
-    "cams": "cams_3h_ist.csv",
-    "fire_modis": "live_fire_modis.csv",
-    "fire_viirs": "live_fire_viirs.csv",
+    "station": "data/processed/stations/final_delhi_dataset.csv",
+    "era5_surface": "data/processed/era5/era5_surface_hourly_ist.csv",
+    "era5_pressure6h": "data/processed/era5/era5_pressure_levels_6h_ist.csv",
+    "era5_pressure12h": "data/processed/era5/era5_pressure_levels_12h_ist.csv",
+    "cams": "data/processed/cams/cams_3h_ist.csv",
+    "fire_modis": "data/cache/firms/live_fire_modis.csv",
+    "fire_viirs": "data/cache/firms/live_fire_viirs.csv",
 }
 
 
@@ -143,7 +144,7 @@ def floor_to_ist_hour(utc_series):
 #
 # Important gap: the data.gov.in CPCB resource gives pollutant concentrations
 # ONLY (PM2.5, PM10, NO2, NH3, SO2, CO, OZONE, ...). It does not carry the
-# on-site meteorological columns your historical final_delhi_dataset.csv has
+# on-site meteorological columns your historical data/processed/stations/final_delhi_dataset.csv has
 # per station (temperature, humidity, wind_speed, wind_direction, pressure,
 # solar_radiation, total_rainfall -- CPCB's own AT/RH/WS/WD/BP/SR/TOT-RF
 # sensors). For live rows, those seven columns are backfilled from the single
@@ -389,7 +390,7 @@ def export_fire(engine):
     modis[ARCHIVE_COLS + ["type"]].to_csv(OUT["fire_modis"], index=False)
     viirs[ARCHIVE_COLS].to_csv(OUT["fire_viirs"], index=False)
     print(f"{OUT['fire_modis']}: {len(modis)} rows | {OUT['fire_viirs']}: {len(viirs)} rows. "
-          f"Run ingestion/rebuild_fire_daily.py next to regenerate fire_daily_features.csv.")
+          f"Run ingestion/rebuild_fire_daily.py next to regenerate data/processed/firms/fire_daily_features.csv.")
 
 
 # ---------------------------------------------------------------------------
@@ -401,14 +402,21 @@ def export_future(engine):
     # cams_hourly: is_forecast is always true (see fetch_cams.py), so "still forward-looking,
     # not yet today's best estimate" is is_best_estimate = false here, not is_forecast = true.
     c = q(engine, "SELECT * FROM cams_hourly WHERE is_best_estimate = false ORDER BY valid_time")
-    s.to_csv("weather_forecast_future_surface.csv", index=False)
-    p.to_csv("weather_forecast_future_pressure.csv", index=False)
-    c.to_csv("weather_forecast_future_cams.csv", index=False)
+    s.to_csv("data/cache/weather/weather_forecast_future_surface.csv", index=False)
+    p.to_csv("data/cache/weather/weather_forecast_future_pressure.csv", index=False)
+    c.to_csv("data/cache/weather/weather_forecast_future_cams.csv", index=False)
     print(f"weather_forecast_future_*.csv: {len(s)} surface, {len(p)} pressure, {len(c)} CAMS rows "
           "(forward-looking; not consumed by build_features.py yet)")
 
 
 def main():
+    future_outputs = [
+        "data/cache/weather/weather_forecast_future_surface.csv",
+        "data/cache/weather/weather_forecast_future_pressure.csv",
+        "data/cache/weather/weather_forecast_future_cams.csv",
+    ]
+    for output_path in [*OUT.values(), *future_outputs]:
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     engine = get_engine()
     export_station(engine)
     export_era5_surface(engine)

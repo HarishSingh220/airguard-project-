@@ -6,7 +6,7 @@ upsert into cams_hourly.
 
 Dataset: cams-global-atmospheric-composition-forecasts (~40 km, 3-hourly steps,
 issued twice daily, out to 120 hours). This is the forecast counterpart of the
-CAMS reanalysis your historical cams_3h_ist.csv was built from.
+CAMS reanalysis your historical data/processed/cams/cams_3h_ist.csv was built from.
 
 Requires CDSAPI_URL and CDSAPI_KEY (your existing ADS credentials). The cdsapi
 client normally reads these from ~/.cdsapirc; the GitHub Actions workflow

@@ -1,10 +1,10 @@
 """
 cams_inputs.py
-Daily CAMS aerosol and composition features from cams_3h_ist.csv (3-hourly, IST, labelled
+Daily CAMS aerosol and composition features from data/processed/cams/cams_3h_ist.csv (3-hourly, IST, labelled
 at :30, samples at 02:30, 05:30, ... 23:30).
 
 Everything returned is a SAME-DAY value for each IST day. build_features.py lags it.
-cams_daily_ist.csv is a plain daily mean of the 3-hourly file and is used only as a check.
+data/processed/cams/cams_daily_ist.csv is a plain daily mean of the 3-hourly file and is used only as a check.
 
 Note: the supplied cams_pm25 averages about 267 and cams_pm10 about 378, which is far above
 the station PM2.5 and PM10. Tree models do not care about scale, but check the unit of the
@@ -17,8 +17,8 @@ import pandas as pd
 
 from io_utils import read_csv_checked
 
-CAMS_3H_CSV = Path("cams_3h_ist.csv")
-CAMS_DAILY_CSV = Path("cams_daily_ist.csv")
+CAMS_3H_CSV = Path("data/processed/cams/cams_3h_ist.csv")
+CAMS_DAILY_CSV = Path("data/processed/cams/cams_daily_ist.csv")
 
 VARS = ["cams_aod550", "cams_pm25", "cams_pm10", "cams_no2_col", "cams_o3_col_du"]
 MAX_VARS = ["cams_aod550", "cams_pm25", "cams_no2_col"]

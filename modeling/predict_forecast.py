@@ -16,7 +16,7 @@ to run train_production_models.py (or trigger retrain_model.yml with
 force=true) first.
 
 Run from the repository root, after build_features.py:
-    python predict_forecast.py
+    python modeling/predict_forecast.py
 
 Outputs (written to outputs/):
     forecast_10d_station_final.csv    per station, per target, per horizon

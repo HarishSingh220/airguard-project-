@@ -9,13 +9,13 @@ without changing the daily joblib-based production forecast path.
 |---|---|---|
 | Run metadata, params, metrics and registry aliases | Persistent PostgreSQL | Survives short-lived GitHub Actions runners |
 | Pyfunc model packages, OOF bands and run artifacts | S3-compatible object storage | The model files remain fetchable from later runs and other machines |
-| Operational inference models | `outputs/models/**/*.joblib` | Existing `predict_forecast.py` keeps serving without MLflow |
+| Operational inference models | `outputs/models/**/*.joblib` | Existing `modeling/predict_forecast.py` keeps serving without MLflow |
 | Fixed hyperparameters and ensemble weights | `params/*.json` | Production retraining reads these files only |
 
 `mlruns/` and `mlflow.db` are local development stores and are ignored by Git.
 They are not the production MLflow persistence layer.
 
-Each call to `train_production_models.py` logs one parent retrain run and one
+Each call to `modeling/train_production_models.py` logs one parent retrain run and one
 nested run per target. Child runs include the target, training cutoff, model
 members, fixed parameter files, per-horizon MAE/RMSE, average MAE/RMSE, OOF
 residual bands, and a manifest. A single registered model per target packages
@@ -61,15 +61,15 @@ Never make the bucket public.
 Do not commit `.env`. For local work, configure the AWS CLI with an SSO/profile
 credential provider and set `MLFLOW_ARTIFACT_URI` and `AWS_DEFAULT_REGION`;
 `boto3` uses the normal AWS credential chain. The root `.env` is loaded
-automatically by `mlflow_utils.py` and `train_production_models.py`.
+automatically by `modeling/mlflow_utils.py` and `modeling/train_production_models.py`.
 
 ## Run and inspect locally
 
 ```powershell
 python -m pip install -r requirements-production.txt
-python build_features.py
-python train_production_models.py
-python mlflow_compare_runs.py --n 5
+python modeling/build_features.py
+python modeling/train_production_models.py
+python modeling/mlflow_compare_runs.py --n 5
 ```
 
 When `DATABASE_URL` and `MLFLOW_ARTIFACT_URI` are set, local runs write to the
@@ -89,7 +89,7 @@ credentials with read access to the MLflow artifact prefix.
 
 ## Model serving options
 
-The default daily GitHub Action continues to use `predict_forecast.py`, which
+The default daily GitHub Action continues to use `modeling/predict_forecast.py`, which
 loads the committed `.joblib` files. This is intentional: it keeps the
 forecasting path independent of MLflow uptime and registry availability.
 
@@ -97,7 +97,7 @@ For registry-backed inference, run after at least one successful production
 retrain has registered and promoted each target:
 
 ```powershell
-python predict_forecast_mlflow.py
+python modeling/predict_forecast_mlflow.py
 ```
 
 This loads `models:/airguard-<target>@production` for each target and writes
@@ -113,13 +113,13 @@ changes these files. The old scheduled `research_retrain.yml` workflow should
 be deleted from the GitHub repository; it is deliberately not part of this
 project package.
 
-The standalone `tune_parameters_offline.py` is the only supported full tuning
+The standalone `modeling/tune_parameters_offline.py` is the only supported full tuning
 entry point. It does not call MLflow or any external service. It writes preview
 JSONs and a score report to `outputs/parameter_tuning_preview/` by default:
 
 ```powershell
-python build_features.py
-python tune_parameters_offline.py --trials 10
+python modeling/build_features.py
+python modeling/tune_parameters_offline.py --trials 10
 ```
 
 The tuner is intentionally report-only: it has no option to replace
@@ -140,7 +140,7 @@ walk-forward notebook remains as research material with `RUN_TUNING=False` and
 - **`NoCredentialsError` / S3 access denied:** verify key/secret, region,
   endpoint and bucket policy.
 - **Old experiment points at `file:///...`:** MLflow experiment artifact
-  locations are immutable. `mlflow_utils.py` creates a separate
+  locations are immutable. `modeling/mlflow_utils.py` creates a separate
   `AirGuard-Production-Retrain-remote-artifacts` experiment rather than
   continuing to register models whose files live on an ephemeral runner.
 - **Registry model version cannot load from another machine:** confirm that

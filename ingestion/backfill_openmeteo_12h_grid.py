@@ -1,6 +1,6 @@
 """
 backfill_openmeteo_12h_grid.py
-Backfills the 4-grid-point, 700/800/900 hPa box era5_pressure_levels_12h_ist.csv
+Backfills the 4-grid-point, 700/800/900 hPa box data/processed/era5/era5_pressure_levels_12h_ist.csv
 historically provided (used for levels12_daily()'s spatial temperature
 gradients) -- via Open-Meteo's historical archive API using its multi-location
 query support (comma-separated lat/lon), instead of CDS/ADS. Only t/u/v/r are
@@ -30,7 +30,7 @@ ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 IST = "Asia/Kolkata"
 LEVELS = [700, 800, 900]
 VARS = ["temperature", "wind_speed", "wind_direction", "relative_humidity"]
-# Same 0.25-degree box as era5_pressure_levels_12h_ist.csv (verified against the
+# Same 0.25-degree box as data/processed/era5/era5_pressure_levels_12h_ist.csv (verified against the
 # historical file's own distinct lat/lon pairs).
 GRID_POINTS = [(28.50, 77.00), (28.50, 77.25), (28.75, 77.00), (28.75, 77.25)]
 

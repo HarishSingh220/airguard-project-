@@ -15,7 +15,7 @@ everything up, when nothing has been trained yet and you want one command
 that does both steps.
 
 Run from the repository root, after build_features.py:
-    python build_final_models.py
+    python modeling/build_final_models.py
 """
 import predict_forecast
 import train_production_models

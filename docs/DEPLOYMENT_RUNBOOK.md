@@ -31,8 +31,8 @@ The November 12, 2026 Neon audit found that:
 
 ```powershell
 python ingestion/migrate_historical.py --yes
-python train_production_models.py
-python tune_parameters_offline.py
+python modeling/train_production_models.py
+python modeling/tune_parameters_offline.py
 ```
 
 The first is a one-time historical migration and your Neon tables are already populated. The second is a full retraining job and your training workflow has already been run multiple times. The third is offline research-only tuning. Revisit retraining only if the checks in Stage 6 prove the production joblib artifacts are unavailable or you deliberately need new S3-backed MLflow model versions.
@@ -132,9 +132,8 @@ Copy-Item "$PackageRoot\ingestion\export_for_modeling.py" .\ingestion\ -Force
 Copy-Item "$PackageRoot\.python-version" . -Force
 Copy-Item "$PackageRoot\.env.example" . -Force
 Copy-Item "$PackageRoot\README.md" . -Force
-Copy-Item "$PackageRoot\DEVELOPMENT_AND_DEPLOYMENT_GUIDE.md" . -Force
-Copy-Item "$PackageRoot\DEPLOYMENT_RUNBOOK.md" . -Force
-Copy-Item "$PackageRoot\PATCH_MERGE_REPORT.md" . -Force
+Copy-Item "$PackageRoot\docs\DEVELOPMENT_AND_DEPLOYMENT_GUIDE.md" .\docs\ -Force
+Copy-Item "$PackageRoot\docs\DEPLOYMENT_RUNBOOK.md" .\docs\ -Force
 Copy-Item "$PackageRoot\tests\test_fetch_cpcb.py" .\tests\ -Force
 ```
 
@@ -146,9 +145,8 @@ ingestion/export_for_modeling.py
 .python-version
 .env.example
 README.md
-DEVELOPMENT_AND_DEPLOYMENT_GUIDE.md
-DEPLOYMENT_RUNBOOK.md
-PATCH_MERGE_REPORT.md
+docs/DEVELOPMENT_AND_DEPLOYMENT_GUIDE.md
+docs/DEPLOYMENT_RUNBOOK.md
 tests/test_fetch_cpcb.py
 ```
 
@@ -174,8 +172,8 @@ Stage only the intended files:
 
 ```powershell
 git add ingestion/fetch_cpcb.py ingestion/export_for_modeling.py `
-  .python-version .env.example README.md DEVELOPMENT_AND_DEPLOYMENT_GUIDE.md `
-  DEPLOYMENT_RUNBOOK.md PATCH_MERGE_REPORT.md tests/test_fetch_cpcb.py
+  .python-version .env.example README.md docs/DEVELOPMENT_AND_DEPLOYMENT_GUIDE.md `
+  docs/DEPLOYMENT_RUNBOOK.md tests/test_fetch_cpcb.py
 git diff --cached --stat
 git diff --cached
 git commit -m "Fix CPCB ingestion and document deployment"
@@ -265,7 +263,7 @@ The audit found MLflow tables and registry records already installed in Neon. Do
 - Model artifacts: S3 via `MLFLOW_ARTIFACT_URI` when the runner has AWS access. Scheduled retraining is skipped unless the two AWS access-key secrets exist.
 - Standard dashboard forecasts: local committed joblib files under `outputs/models/`; this path does not call MLflow.
 
-The old experiment is tied to a Windows `file:///C:/...` artifact location. MLflow experiment artifact locations are immutable. With S3 configured, `mlflow_utils.py` deliberately creates/selects `AirGuard-Production-Retrain-remote-artifacts` rather than trying to reuse that old local-artifact experiment. Keep the old experiment/model versions as historical records; do not delete them.
+The old experiment is tied to a Windows `file:///C:/...` artifact location. MLflow experiment artifact locations are immutable. With S3 configured, `modeling/mlflow_utils.py` deliberately creates/selects `AirGuard-Production-Retrain-remote-artifacts` rather than trying to reuse that old local-artifact experiment. Keep the old experiment/model versions as historical records; do not delete them.
 
 ### 5.2 Current account behavior
 
@@ -334,7 +332,7 @@ mlflow ui --backend-store-uri "$env:DATABASE_URL" --host 127.0.0.1 --port 5000
 
 If PowerShell has not populated `$env:DATABASE_URL`, either set it for this terminal or let Python load `.env` (the CLI process itself does not automatically load the project `.env`). Do not expose an unauthenticated MLflow UI directly to the public internet.
 
-**Important for this project:** a remote MLflow experiment alone does not prove the old registered aliases are portable. The new run/model versions must have S3-backed artifact locations. The code always sets `staging` to the new registered version, but only moves `production` when its OOF MAE is no worse than the current production alias. Your current `production` alias may therefore continue pointing at an old local artifact until a candidate is promoted. The normal dashboard does not use these aliases; it serves the joblib forecast CSVs produced by `predict_forecast.py`.
+**Important for this project:** a remote MLflow experiment alone does not prove the old registered aliases are portable. The new run/model versions must have S3-backed artifact locations. The code always sets `staging` to the new registered version, but only moves `production` when its OOF MAE is no worse than the current production alias. Your current `production` alias may therefore continue pointing at an old local artifact until a candidate is promoted. The normal dashboard does not use these aliases; it serves the joblib forecast CSVs produced by `modeling/predict_forecast.py`.
 
 ## 6. Configure GitHub Actions secrets and permissions
 
@@ -470,7 +468,7 @@ python ingestion/check_model_artifacts.py
 
 `robocopy` exit codes 0–7 generally mean success or success with differences; 8+ indicates a copy failure. Verify that all target folders have member/horizon `.joblib` files and `oof_band.csv`, plus `outputs/models/final_ensemble_weights_used.json`.
 
-Before committing, check file sizes and ensure no model file exceeds GitHub's 100 MB single-file limit. If your artifacts are too large, the current workflow needs an explicit S3 download step before `predict_forecast.py`; do not just upload an oversized model or force-push. A Git LFS migration also requires changing the workflow so LFS objects are fetched on the runner.
+Before committing, check file sizes and ensure no model file exceeds GitHub's 100 MB single-file limit. If your artifacts are too large, the current workflow needs an explicit S3 download step before `modeling/predict_forecast.py`; do not just upload an oversized model or force-push. A Git LFS migration also requires changing the workflow so LFS objects are fetched on the runner.
 
 ### When to retrain
 

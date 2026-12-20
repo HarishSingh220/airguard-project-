@@ -16,7 +16,7 @@ separate, explicitly offline report-only operation -- see tune_parameters_offlin
 this script only ever calls .fit(), never a hyperparameter search or parameter update.
 
 Run from the repository root, after build_features.py:
-    python train_production_models.py
+    python modeling/train_production_models.py
 
 Outputs (written to outputs/models/):
     <target>/<model>_h<h>.joblib      every fitted production pipeline

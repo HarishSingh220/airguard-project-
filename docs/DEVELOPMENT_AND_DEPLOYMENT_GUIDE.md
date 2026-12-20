@@ -24,7 +24,7 @@ This guide is written for the project files in this release. Follow the stages i
 | `params/*.json` | Fixed production hyperparameters and ensemble weights | Tracked in Git; not changed automatically |
 | MLflow | Experiment history, metrics, model packages, model versions and aliases | PostgreSQL + R2 |
 | `mlruns/`, `mlflow.db` | Local-only MLflow state | Developer machine only; ignored by Git |
-| `tune_parameters_offline.py` | Offline parameter search producing review-only candidate files | Developer machine only; never scheduled in GitHub Actions |
+| `modeling/tune_parameters_offline.py` | Offline parameter search producing review-only candidate files | Developer machine only; never scheduled in GitHub Actions |
 
 ### Data flow
 
@@ -39,13 +39,13 @@ CPCB / FIRMS / Open-Meteo / CAMS ──────┘         │
                                                           ▼
                                                     CSV source files
                                                           │
-                                                    build_features.py
+                                                    modeling/build_features.py
                                                           │
                                               data_quality_check.py
                                                           │
                        ┌──────────────────────────────────┴────────────────────┐
                        ▼                                                       ▼
-         predict_forecast.py (daily)                        train_production_models.py (~30 days)
+         modeling/predict_forecast.py (daily)                        modeling/train_production_models.py (~30 days)
          committed .joblib only                             fixed params/*.json only
                        │                                                       │
                        ▼                                                       ├── overwrite outputs/models/*.joblib
@@ -80,8 +80,8 @@ GitHub Actions cron timing is approximate and can be delayed by GitHub. It is no
 - `retrain_model.yml` never runs hyperparameter search.
 - `params/best_params_*.json` and `params/ensemble_weights_*.json` are read as inputs and not rewritten by production training.
 - `workflow_dispatch` input `force=true` means **refit now using the same fixed parameters**; it does not tune them.
-- `tune_parameters_offline.py` is the only full parameter-search entry point. It writes candidate JSONs and score reports to `outputs/parameter_tuning_preview/`, not to `params/`.
-- Do not add `tune_parameters_offline.py` to any workflow. Remove any old `research_retrain.yml` if it still exists in the GitHub repository.
+- `modeling/tune_parameters_offline.py` is the only full parameter-search entry point. It writes candidate JSONs and score reports to `outputs/parameter_tuning_preview/`, not to `params/`.
+- Do not add `modeling/tune_parameters_offline.py` to any workflow. Remove any old `research_retrain.yml` if it still exists in the GitHub repository.
 
 ### Workflow safety behavior
 
@@ -147,7 +147,7 @@ The frontend uses React 18 and Vite 5. The backend uses FastAPI/Uvicorn. The API
    ```
 
 5. Check `.gitignore` is present. It ignores `.env`, local virtual environments, `mlruns/`, `mlflow.db`, frontend build output and local tuning previews. It does **not** ignore `outputs/models/*.joblib`.
-6. `final_delhi_dataset.csv` is a generated, gitignored file. This release includes it for local migration and the updated `data_preprosessing.ipynb` now has a final export cell to recreate it from `aqi_data_delhi/*.csv`.
+6. `data/processed/stations/final_delhi_dataset.csv` is a generated, gitignored file. This release includes it for local migration and the updated `data_preprosessing.ipynb` now has a final export cell to recreate it from `data/raw/stations/aqi_data_delhi/*.csv`.
 7. Confirm there is no old parameter tuning workflow:
 
    ```powershell
@@ -289,7 +289,7 @@ This creates the schema if needed, then intentionally fails until the five histo
 
 ### Generate the historical station CSV
 
-The project includes 20 historical station CSVs in `aqi_data_delhi/`. The notebook now exports the canonical file required by migration:
+The project includes 20 historical station CSVs in `data/raw/stations/aqi_data_delhi/`. The notebook now exports the canonical file required by migration:
 
 ```powershell
 jupyter nbconvert --to notebook --execute --inplace data_preprosessing.ipynb
@@ -298,8 +298,8 @@ jupyter nbconvert --to notebook --execute --inplace data_preprosessing.ipynb
 After execution, confirm:
 
 ```powershell
-Test-Path .\final_delhi_dataset.csv
-Import-Csv .\final_delhi_dataset.csv | Select-Object -First 3
+Test-Path .\data/processed/stations/final_delhi_dataset.csv
+Import-Csv .\data/processed/stations/final_delhi_dataset.csv | Select-Object -First 3
 ```
 
 The export should contain the five known station names and columns used by the feature builder, including `timestamp`, `station`, `PM25`, `PM10`, `NO2`, `NOx`, `O3`, `temperature`, `humidity`, wind and pressure fields.
@@ -310,11 +310,11 @@ The repository contains the corresponding historical ERA5/CAMS files. Check all 
 
 ```powershell
 $required = @(
-  "final_delhi_dataset.csv",
-  "era5_surface_hourly_ist.csv",
-  "era5_pressure_levels_6h_ist.csv",
-  "era5_pressure_levels_12h_ist.csv",
-  "cams_3h_ist.csv"
+  "data/processed/stations/final_delhi_dataset.csv",
+  "data/processed/era5/era5_surface_hourly_ist.csv",
+  "data/processed/era5/era5_pressure_levels_6h_ist.csv",
+  "data/processed/era5/era5_pressure_levels_12h_ist.csv",
+  "data/processed/cams/cams_3h_ist.csv"
 )
 $required | ForEach-Object { "$_ : $(Test-Path $_)" }
 ```
@@ -414,7 +414,7 @@ Open `http://127.0.0.1:5000`. The process needs the R2 credentials and `MLFLOW_S
 
 For each production retrain, the script creates a parent retrain run and nested target runs. Runs capture fixed parameter values, training cutoff, member list, MAE/RMSE by horizon, average metrics, OOF residual bands and a training manifest. A registered model per target packages the selected member pipelines across all ten horizons. New versions receive the `staging` alias; the `production` alias is moved only when the new finite average OOF MAE is no worse than the current production version (or no production alias exists).
 
-Normal dashboard inference remains joblib-based. Registry-backed inference is optional and uses `predict_forecast_mlflow.py` after production aliases and R2 artifacts exist.
+Normal dashboard inference remains joblib-based. Registry-backed inference is optional and uses `modeling/predict_forecast_mlflow.py` after production aliases and R2 artifacts exist.
 
 ---
 
@@ -476,7 +476,7 @@ After historical migration and at least one ingestion cycle:
 python ingestion/validate_database.py
 python ingestion/export_for_modeling.py
 python ingestion/rebuild_fire_daily.py
-python build_features.py
+python modeling/build_features.py
 python ingestion/data_quality_check.py
 ```
 
@@ -485,7 +485,7 @@ What each command does:
 - `validate_database.py`: checks that the required historical tables are present and non-empty.
 - `export_for_modeling.py`: exports/reconciles the historical and live PostgreSQL tables into the CSV files expected by the existing feature pipeline.
 - `rebuild_fire_daily.py`: creates the daily FIRMS feature table from stored detections.
-- `build_features.py`: generates `features/daily_features.csv`, `feature_list.txt`, `feature_groups.json`, `targets.json` and other feature outputs; includes a future-leakage check.
+- `modeling/build_features.py`: generates `features/daily_features.csv`, `feature_list.txt`, `feature_groups.json`, `targets.json` and other feature outputs; includes a future-leakage check.
 - `data_quality_check.py`: checks the model schema and freshness of the live feature tail. It will intentionally fail when the dataset is only historical/stale, until live data extends the tail.
 
 A clean feature build from the historical CSVs bundled in this release was verified: 7,305 station-day rows, 216 model features, and the feature builder's leakage test passed. The historical files end on 31 December 2025, so `data_quality_check.py` correctly reports stale data until the database/live ingestion extends the timeline. Do not disable this freshness check just to make the workflow green.
@@ -531,7 +531,7 @@ Only do this after:
 
 - Neon is reachable and `validate_database.py` passes;
 - historical migration and live ingestion are complete enough to build current features;
-- `build_features.py` and `data_quality_check.py` pass;
+- `modeling/build_features.py` and `data_quality_check.py` pass;
 - R2 bucket and MLflow smoke test pass;
 - GitHub Actions secrets are configured.
 
@@ -546,7 +546,7 @@ The training script:
 5. logs parent/target runs, metrics, model artifacts and registry versions to MLflow;
 6. writes `retrain_models` success status to `ingestion_log` so the due-check can schedule the next interval.
 
-The workflow commits the `outputs/models/**` files. It does not commit `mlruns/`, does not change `params/`, and does not run `tune_parameters_offline.py`.
+The workflow commits the `outputs/models/**` files. It does not commit `mlruns/`, does not change `params/`, and does not run `modeling/tune_parameters_offline.py`.
 
 Check GitHub Actions summary/logs, the R2 prefix, MLflow runs and registered models. Only after this succeeds should the normal daily workflow be expected to forecast using the new models.
 
@@ -630,20 +630,20 @@ Do these in order; do not begin with the frontend if the data pipeline is not re
 | # | Check | Expected |
 |---:|---|---|
 | 1 | `DATABASE_URL` connection | `SELECT 1` / `validate_database.py` reaches Neon |
-| 2 | Historical station export | Notebook writes `final_delhi_dataset.csv` with all five stations |
+| 2 | Historical station export | Notebook writes `data/processed/stations/final_delhi_dataset.csv` with all five stations |
 | 3 | Historical migration | Five `_hist` tables have non-zero rows |
 | 4 | R2 smoke test | MLflow can write and read an artifact in the private bucket |
 | 5 | `ingest.yml` manual dispatch | FIRMS, Open-Meteo and CAMS complete or clearly report partial source failures |
 | 6 | `ingest_cpcb.yml` manual dispatch | CPCB readings are upserted and job logged |
 | 7 | `export_for_modeling.py` | CSV inputs are refreshed from the database |
-| 8 | `build_features.py` | `daily_features.csv`, feature list and target metadata are generated; leakage test passes |
+| 8 | `modeling/build_features.py` | `daily_features.csv`, feature list and target metadata are generated; leakage test passes |
 | 9 | `data_quality_check.py` | Current live tail is fresh; no unexpected schema/missingness failures |
 | 10 | Model artifact checker | `ready=true` for all `.joblib` artifacts and residual bands |
 | 11 | `rebuild_forecast.yml` | Real forecast CSVs are generated; demo marker removed only after successful real prediction |
 | 12 | FastAPI | Health/stations/forecast endpoints return expected JSON; ingestion endpoint works with DB URL |
 | 13 | Vercel | All five pages load and frontend API requests reach Render |
 | 14 | `retrain_model.yml` | Fixed-parameter retrain logs MLflow metrics/models, promotes aliases correctly and writes successful DB marker |
-| 15 | Registry-backed inference (optional) | `predict_forecast_mlflow.py` downloads production alias artifacts from R2 |
+| 15 | Registry-backed inference (optional) | `modeling/predict_forecast_mlflow.py` downloads production alias artifacts from R2 |
 
 ---
 
@@ -652,11 +652,11 @@ Do these in order; do not begin with the frontend if the data pipeline is not re
 Use this only when you intentionally want to research candidate hyperparameters. It can be computationally expensive.
 
 ```powershell
-python build_features.py
-python tune_parameters_offline.py --trials 10
+python modeling/build_features.py
+python modeling/tune_parameters_offline.py --trials 10
 ```
 
-Optional controls are available for targets/folds/trials; run `python tune_parameters_offline.py --help` to inspect them. Candidate files and score reports are written under `outputs/parameter_tuning_preview/`. The program does not have an apply option and does not write to `params/`. Review candidate metrics manually. If you later choose new fixed parameters, make a separate reviewed manual edit to the relevant `params/*.json` file and commit it intentionally.
+Optional controls are available for targets/folds/trials; run `python modeling/tune_parameters_offline.py --help` to inspect them. Candidate files and score reports are written under `outputs/parameter_tuning_preview/`. The program does not have an apply option and does not write to `params/`. Review candidate metrics manually. If you later choose new fixed parameters, make a separate reviewed manual edit to the relevant `params/*.json` file and commit it intentionally.
 
 Do not schedule this script in GitHub Actions.
 
@@ -668,7 +668,7 @@ Do not schedule this script in GitHub Actions.
 |---|---|---|
 | `DATABASE_URL is not set` | Local `.env` missing or Action secret missing | Add `DATABASE_URL` to the root `.env` locally and GitHub Actions secrets. |
 | `relation ingestion_log does not exist` | Schema not initialized | Run `python ingestion/validate_database.py`; it creates schema, then checks historical row counts. |
-| Historical migration stops before writing | One or more of the five required input CSVs are missing | Generate `final_delhi_dataset.csv`; verify the four ERA5/CAMS files. |
+| Historical migration stops before writing | One or more of the five required input CSVs are missing | Generate `data/processed/stations/final_delhi_dataset.csv`; verify the four ERA5/CAMS files. |
 | Empty historical table | CSV columns/rows not compatible or migration not executed | Inspect migration logs and table counts; correct input then rerun safe upsert migration. |
 | `FIRMS_MAP_KEY is not set` | Wrong secret name | Add secret exactly `FIRMS_MAP_KEY`. |
 | CAMS unauthorized or missing `.cdsapirc` | ADS URL/token wrong or ADS dataset terms not accepted | Use the ADS endpoint/token, not Climate Data Store credentials; verify dataset terms/access. |

@@ -27,11 +27,11 @@ STATION_COLS = ["PM25", "PM10", "NO", "NO2", "NOx", "NH3", "SO2", "CO", "O3", "B
 
 IST = "Asia/Kolkata"
 REQUIRED_HISTORICAL_CSVS = (
-    "final_delhi_dataset.csv",
-    "era5_surface_hourly_ist.csv",
-    "era5_pressure_levels_6h_ist.csv",
-    "era5_pressure_levels_12h_ist.csv",
-    "cams_3h_ist.csv",
+    "data/processed/stations/final_delhi_dataset.csv",
+    "data/processed/era5/era5_surface_hourly_ist.csv",
+    "data/processed/era5/era5_pressure_levels_6h_ist.csv",
+    "data/processed/era5/era5_pressure_levels_12h_ist.csv",
+    "data/processed/cams/cams_3h_ist.csv",
 )
 
 
@@ -41,7 +41,7 @@ def validate_input_files():
         raise FileNotFoundError(
             "Historical migration cancelled before writing any rows. Missing input CSV(s): "
             + ", ".join(missing)
-            + ". Generate final_delhi_dataset.csv from data_preprosessing.ipynb and restore "
+            + ". Generate data/processed/stations/final_delhi_dataset.csv from data_preprosessing.ipynb and restore "
               "the ERA5/CAMS CSV exports before retrying."
         )
 
@@ -70,7 +70,7 @@ def load_csv(path, parse_dates, tz_cols=()):
 
 
 def migrate_station(engine):
-    df = load_csv("final_delhi_dataset.csv", ["timestamp"], tz_cols=["timestamp"])
+    df = load_csv("data/processed/stations/final_delhi_dataset.csv", ["timestamp"], tz_cols=["timestamp"])
     if df is None:
         return
     cols = ["station", "timestamp"] + [c for c in STATION_COLS if c in df.columns]
@@ -79,7 +79,7 @@ def migrate_station(engine):
 
 
 def migrate_era5_surface(engine):
-    df = load_csv("era5_surface_hourly_ist.csv", ["timestamp"], tz_cols=["timestamp"])
+    df = load_csv("data/processed/era5/era5_surface_hourly_ist.csv", ["timestamp"], tz_cols=["timestamp"])
     if df is None:
         return
     df = df.drop(columns=["era5_inv_strength"], errors="ignore")
@@ -88,7 +88,7 @@ def migrate_era5_surface(engine):
 
 
 def migrate_era5_pressure6h(engine):
-    df = load_csv("era5_pressure_levels_6h_ist.csv", ["timestamp"], tz_cols=["timestamp"])
+    df = load_csv("data/processed/era5/era5_pressure_levels_6h_ist.csv", ["timestamp"], tz_cols=["timestamp"])
     if df is None:
         return
     n = upsert_dataframe(engine, "era5_pressure6h_hist", df, pk_cols=["timestamp", "pressure_hpa"])
@@ -96,7 +96,7 @@ def migrate_era5_pressure6h(engine):
 
 
 def migrate_era5_pressure12h(engine):
-    df = load_csv("era5_pressure_levels_12h_ist.csv", ["timestamp"], tz_cols=["timestamp"])
+    df = load_csv("data/processed/era5/era5_pressure_levels_12h_ist.csv", ["timestamp"], tz_cols=["timestamp"])
     if df is None:
         return
     n = upsert_dataframe(engine, "era5_pressure12h_hist", df,
@@ -105,7 +105,7 @@ def migrate_era5_pressure12h(engine):
 
 
 def migrate_cams(engine):
-    df = load_csv("cams_3h_ist.csv", ["timestamp"], tz_cols=["timestamp"])
+    df = load_csv("data/processed/cams/cams_3h_ist.csv", ["timestamp"], tz_cols=["timestamp"])
     if df is None:
         return
     n = upsert_dataframe(engine, "cams_3h_hist", df, pk_cols=["timestamp"])
@@ -133,8 +133,8 @@ def main():
 
 if __name__ == "__main__":
     if "--yes" not in sys.argv:
-        print("This loads final_delhi_dataset.csv, era5_surface_hourly_ist.csv, "
-              "era5_pressure_levels_6h_ist.csv, era5_pressure_levels_12h_ist.csv and cams_3h_ist.csv "
+        print("This loads data/processed/stations/final_delhi_dataset.csv, data/processed/era5/era5_surface_hourly_ist.csv, "
+              "data/processed/era5/era5_pressure_levels_6h_ist.csv, data/processed/era5/era5_pressure_levels_12h_ist.csv and data/processed/cams/cams_3h_ist.csv "
               "(current directory) into DATABASE_URL. Re-run with --yes to proceed.")
         sys.exit(0)
     main()

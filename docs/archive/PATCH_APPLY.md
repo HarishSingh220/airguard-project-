@@ -46,8 +46,8 @@ Routine Actions only read `params/best_params_*.json` and
 `params/ensemble_weights_*.json`. Full tuning is local only:
 
 ```powershell
-python build_features.py
-python tune_parameters_offline.py --trials 10
+python modeling/build_features.py
+python modeling/tune_parameters_offline.py --trials 10
 ```
 
 The tuner writes candidate files under `outputs/parameter_tuning_preview/` and never
@@ -56,14 +56,14 @@ updates production parameter files. Do not add it to a workflow or schedule.
 ## MLflow prerequisites
 
 Set up PostgreSQL and an S3-compatible bucket, then add the required GitHub Actions
-secrets documented in `MLFLOW_GUIDE.md`. The first real retrain is the integration
+secrets documented in `../MLFLOW_GUIDE.md`. The first real retrain is the integration
 acceptance test; the ZIP audit could not connect to your private services.
 
 ## Review and commit
 
 ```powershell
 git status
-git diff -- .gitignore params train_production_models.py model_common.py
+git diff -- .gitignore params modeling/train_production_models.py modeling/model_common.py
 git add .
 git commit -m "Add persistent MLflow and refresh AirGuard dashboard"
 ```

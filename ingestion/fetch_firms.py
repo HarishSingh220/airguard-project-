@@ -12,7 +12,7 @@ API: https://firms.modaps.eosdis.nasa.gov/api/area/
 DAY_RANGE=1 returns the last 24 hours, which is what a 1-3 hourly schedule needs;
 FIRMS NRT detections typically land a few hours after the satellite overpass.
 
-Schema note: your historical fire_nrt_J2V-C2_817148.csv (VIIRS) uses the column
+Schema note: your historical data/raw/firms/fire_nrt_J2V-C2_817148.csv (VIIRS) uses the column
 name bright_t31 for its brightness-temperature field, the same name MODIS uses
 -- not bright_ti4/bright_ti5, which is what FIRMS's own VIIRS documentation
 normally calls it. The live API may return either name depending on product;

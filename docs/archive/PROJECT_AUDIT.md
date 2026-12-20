@@ -6,7 +6,7 @@
 - Kept the normal daily forecast path on committed `outputs/models/**/*.joblib` files. It does not depend on MLflow availability.
 - Kept 30-day production retraining fixed-parameter-only. It reads the committed `params/*.json` files and does not write to them.
 - Removed the scheduled full-tuning workflow from this delivery. The historical GitHub repository's `.github/workflows/research_retrain.yml` must also be removed from the user's checkout if it still exists.
-- Added `tune_parameters_offline.py` as a local-only research utility. It writes candidate files and a score report under `outputs/parameter_tuning_preview/`; there is no apply/overwrite option.
+- Added `modeling/tune_parameters_offline.py` as a local-only research utility. It writes candidate files and a score report under `outputs/parameter_tuning_preview/`; there is no apply/overwrite option.
 - Set `RUN_TUNING=False` and `RUN_SHAP=False` in the research notebook defaults.
 - Reworked the React frontend into Overview, Forecast, Stations, Model health and Methodology views, with responsive navigation and updated visual design.
 - Added production requirements, environment examples, Git ignore rules and setup documentation.
@@ -21,12 +21,12 @@
 | Ensemble weight validation | PASS | All five targets include horizons 1–10; every horizon's non-negative weights sum to 1 within tolerance. |
 | Workflow YAML parsing | PASS | Both delivered workflows parse as YAML mappings with jobs. |
 | Notebook JSON parsing | PASS | 51 cells; tuning and SHAP defaults are false. |
-| Offline tuner CLI | PASS | `python tune_parameters_offline.py --help` runs without importing unavailable feature schema files. |
+| Offline tuner CLI | PASS | `python modeling/tune_parameters_offline.py --help` runs without importing unavailable feature schema files. |
 | Backend API smoke tests | PASS | Health, stations, targets, city forecast, latest station forecast, city history and model info endpoints returned HTTP 200 against bundled demo outputs. |
 | Frontend JSX/JS parse | PASS | TypeScript transpiler parsed `App.jsx`, `api.js`, `aqi.js` and `main.jsx`. |
 | Frontend production build | NOT VERIFIED | npm dependency installation timed out in this environment; `npm run build` could not be run. |
 | MLflow end-to-end tracking/registry | NOT VERIFIED | MLflow is not installed in the audit runtime, and no PostgreSQL or S3/R2 credentials were supplied. Configuration and code are present, but the first real remote run must validate secrets, DB connectivity and bucket permissions. |
-| Full production train / offline tune | NOT RUN | The uploaded archive contains no production `.joblib` model files, no `final_delhi_dataset.csv`, and no generated `features/targets.json` or `features/feature_list.txt`. Generate features from the real source data before running training or tuning. |
+| Full production train / offline tune | NOT RUN | The uploaded archive contains no production `.joblib` model files, no `data/processed/stations/final_delhi_dataset.csv`, and no generated `features/targets.json` or `features/feature_list.txt`. Generate features from the real source data before running training or tuning. |
 
 ## Important deployment setup still required
 

@@ -83,7 +83,7 @@ Nothing below is a guess -- each bug was located and reproduced in the code as s
 
 **9. Research work mixed into the daily production workflow**
 - `rebuild_forecast.yml` now only does ingest → export → features → quality gate →
-  `build_final_models.py` → commit. No notebook execution, no tuning, no SHAP, no
+  `modeling/build_final_models.py` → commit. No notebook execution, no tuning, no SHAP, no
   notebook committed daily.
 - Added `research_retrain.yml`: a separate, weekly-by-default (or manual)
   workflow that runs the walk-forward notebook with tuning/SHAP at its own
@@ -108,7 +108,7 @@ for real:
 - `outputs/demo_data_marker.json` has been added now, retroactively, for the forecast CSVs
   already in this archive — confirmed by regenerating the sample data and diffing
   station/target/horizon/prediction/lower/upper against the shipped CSV: 250/250 rows match.
-- `predict_forecast.py` deletes that marker, but only after every real forecast output has
+- `modeling/predict_forecast.py` deletes that marker, but only after every real forecast output has
   been written successfully, so there's never a window where a half-written real forecast
   and a deleted marker coexist.
 
@@ -126,14 +126,14 @@ for real:
   explanatory banner under `demo`/`unverified`/`degraded`.
 
 **High — missing uncertainty bands could silently ship as zero-width**
-- `predict_forecast.py` now raises if `outputs/models/<target>/oof_band.csv` is missing,
+- `modeling/predict_forecast.py` now raises if `outputs/models/<target>/oof_band.csv` is missing,
   unreadable, missing a horizon, or has a non-finite `q_lo`/`q_hi`, instead of filling with 0.
-- `train_production_models.py` now refuses to publish a target's `.joblib` pipelines if
+- `modeling/train_production_models.py` now refuses to publish a target's `.joblib` pipelines if
   `oof_residuals()` can't produce a complete, finite band for every horizon.
 
 **High — ensemble weights could drift from the trained model version**
-- `predict_forecast.py` now reads and validates `outputs/models/final_ensemble_weights_used.json`
-  (the training-time snapshot `train_production_models.py` writes) instead of
+- `modeling/predict_forecast.py` now reads and validates `outputs/models/final_ensemble_weights_used.json`
+  (the training-time snapshot `modeling/train_production_models.py` writes) instead of
   `params/ensemble_weights_*.json`, checking every weight is finite/non-negative/non-zero-sum
   per horizon and re-normalizing defensively. Confirmed the existing root-level
   `outputs/final_ensemble_weights_used.json` / `backend/app/config.py` /
@@ -148,7 +148,7 @@ for real:
   the bundled 7-column demo table, naming the two missing files.
 
 **Medium — daily feature-schema drift could break an older saved model**
-- `model_common.py`'s `predict_latest()` now aligns each prediction frame to the saved
+- `modeling/model_common.py`'s `predict_latest()` now aligns each prediction frame to the saved
   pipeline's own `feature_names_in_`: a feature added since training is dropped, a feature
   the pipeline expects but the current build no longer has is passed as NaN for the fitted
   step's own imputer to handle, instead of crashing on a column mismatch.
@@ -159,15 +159,15 @@ for real:
 - This archive still lacks the model/feature artifacts the audit flagged as structurally
   absent (`*.joblib`, `oof_band.csv`, `final_ensemble_weights_used.json` under
   `outputs/models/`, `features/feature_list.txt`, `features/targets.json`,
-  `final_delhi_dataset.csv`) — none of the fixes above fabricate those; a real
-  `train_production_models.py` → `predict_forecast.py` run on real source data is still
+  `data/processed/stations/final_delhi_dataset.csv`) — none of the fixes above fabricate those; a real
+  `modeling/train_production_models.py` → `modeling/predict_forecast.py` run on real source data is still
   required before `/api/health` can report `status=ok`.
 
 
 ## 2026-11-12 — operations and product pass
 
 - Production retraining reads and validates committed `params/*.json` files; it never tunes or writes them.
-- The scheduled full-tuning workflow is removed from the delivered workflow set. The local-only `tune_parameters_offline.py` produces preview candidates under `outputs/parameter_tuning_preview/` and cannot overwrite production params. The walk-forward notebook defaults `RUN_TUNING` and `RUN_SHAP` to false.
+- The scheduled full-tuning workflow is removed from the delivered workflow set. The local-only `modeling/tune_parameters_offline.py` produces preview candidates under `outputs/parameter_tuning_preview/` and cannot overwrite production params. The walk-forward notebook defaults `RUN_TUNING` and `RUN_SHAP` to false.
 - MLflow uses PostgreSQL for tracking/registry metadata and an S3-compatible bucket for durable run and model artifacts. GitHub Actions refuses to run production MLflow logging without those stores and credentials.
 - The frontend now has Overview, Forecast, Stations, Model health and Methodology views, with responsive navigation and API-backed data.
 - Verification performed on this packaged snapshot is documented in `PROJECT_AUDIT.md`.

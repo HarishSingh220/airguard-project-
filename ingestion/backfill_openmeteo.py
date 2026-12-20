@@ -1,7 +1,7 @@
 """
 backfill_openmeteo.py
 One-time backfill of surface + pressure-level weather for the gap between
-final_delhi_dataset.csv's end date and when fetch_openmeteo.py started
+data/processed/stations/final_delhi_dataset.csv's end date and when fetch_openmeteo.py started
 running live, using Open-Meteo's Historical Weather API
 (archive-api.open-meteo.com) instead of the forecast API.
 

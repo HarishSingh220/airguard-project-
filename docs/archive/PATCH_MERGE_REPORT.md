@@ -17,7 +17,7 @@ The patch is non-destructive: it does not delete existing CPCB NULL rows, alter 
 ## Additional deployment improvements
 
 - Added `.python-version` (`3.11`) so Render does not silently select a newer Python runtime than the one used by the project workflows.
-- Added `DEPLOYMENT_RUNBOOK.md`, tailored to the already-populated Neon database and already-run ingestion/training workflows.
+- Added `../DEPLOYMENT_RUNBOOK.md`, tailored to the already-populated Neon database and already-run ingestion/training workflows.
 - Added five unit tests for CPCB parsing safeguards.
 - Updated README links and `.env.example` AWS S3 endpoint guidance.
 

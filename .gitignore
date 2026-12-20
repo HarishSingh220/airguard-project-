@@ -39,6 +39,10 @@ frontend/dist/
 
 # Local exported training dataset
 final_delhi_dataset.csv
+data/processed/stations/final_delhi_dataset.csv
+
+# Local caches exported from Neon for feature rebuilding
+data/cache/
 
 # Full OOF residual diagnostics are retained in MLflow, not needed for inference
 outputs/models/*/oof_band_full.csv

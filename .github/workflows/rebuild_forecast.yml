@@ -11,8 +11,8 @@ on:
     paths:
       - ".github/workflows/rebuild_forecast.yml"
       - "ingestion/config.py"
-      - "build_features.py"
-      - "era5_inputs.py"
+      - "modeling/build_features.py"
+      - "modeling/era5_inputs.py"
       - "ingestion/export_for_modeling.py"
       - "ingestion/fetch_cpcb_recent.py"
       - "ingestion/cpcb_proxy_worker.js"
@@ -69,7 +69,7 @@ jobs:
         run: python ingestion/rebuild_fire_daily.py
 
       - name: Build feature table
-        run: python build_features.py
+        run: python modeling/build_features.py
 
       - name: Validate feature quality
         run: python ingestion/data_quality_check.py
@@ -80,7 +80,7 @@ jobs:
 
       - name: Generate forecast using committed joblib models
         if: steps.model_check.outputs.ready == 'true'
-        run: python predict_forecast.py
+        run: python modeling/predict_forecast.py
 
       - name: Archive forecasts and score matured predictions
         if: steps.model_check.outputs.ready == 'true'
@@ -126,11 +126,11 @@ jobs:
         with:
           commit_message: "Daily rebuild: refresh AirGuard features and forecast"
           file_pattern: >-
-            era5_surface_hourly_ist.csv
-            era5_pressure_levels_6h_ist.csv
-            era5_pressure_levels_12h_ist.csv
-            cams_3h_ist.csv
-            fire_daily_features.csv
+            data/processed/era5/era5_surface_hourly_ist.csv
+            data/processed/era5/era5_pressure_levels_6h_ist.csv
+            data/processed/era5/era5_pressure_levels_12h_ist.csv
+            data/processed/cams/cams_3h_ist.csv
+            data/processed/firms/fire_daily_features.csv
             features/**
             outputs/forecast_10d_*.csv
             outputs/final_ensemble_weights_used.json

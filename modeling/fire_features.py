@@ -4,8 +4,8 @@ Daily stubble / vegetation-fire features from NASA FIRMS downloads.
 
 Inputs (place in the project folder, or change the paths below)
 ---------------------------------------------------------------
-MODIS_CSV  fire_archive_M-C61_817146.csv   MODIS Collection 6.1 archive, 2020-2025, India
-VIIRS_CSV  fire_nrt_J2V-C2_817148.csv      VIIRS 375 m (NOAA-21) near-real-time, 2024-2025
+MODIS_CSV  data/raw/firms/fire_archive_M-C61_817146.csv   MODIS Collection 6.1 archive, 2020-2025, India
+VIIRS_CSV  data/raw/firms/fire_nrt_J2V-C2_817148.csv      VIIRS 375 m (NOAA-21) near-real-time, 2024-2025
 
 Design decisions (from analysing the two files)
 -----------------------------------------------
@@ -27,8 +27,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-MODIS_CSV = Path("fire_archive_M-C61_817146.csv")
-VIIRS_CSV = Path("fire_nrt_J2V-C2_817148.csv")
+MODIS_CSV = Path("data/raw/firms/fire_archive_M-C61_817146.csv")
+VIIRS_CSV = Path("data/raw/firms/fire_nrt_J2V-C2_817148.csv")
 
 DELHI_LAT, DELHI_LON = 28.6139, 77.2090
 BELT_LAT = (28.0, 32.5)      # Punjab + Haryana + western UP stubble belt
@@ -159,5 +159,7 @@ def diagnostics(fd):
 if __name__ == "__main__":
     fd = fire_daily(transport_from_by_date=None)
     diagnostics(fd)
-    fd.to_csv("daily_fire_features.csv")
-    print("Saved daily_fire_features.csv")
+    output_path = Path("data/processed/firms/fire_daily_features.csv")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fd.to_csv(output_path)
+    print(f"Saved {output_path}")

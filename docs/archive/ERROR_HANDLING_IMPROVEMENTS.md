@@ -5,18 +5,18 @@ the database, or trains/loads a model. Goal in each case: turn a generic
 exception (or a crash with no exception at all) into one that names the file,
 column, target, or API call involved and says what to do about it.
 
-Verified in this environment: build_features.py runs end-to-end against the
+Verified in this environment: modeling/build_features.py runs end-to-end against the
 supplied CSVs (leakage test still passes), and every modified file passes a
-syntax check. train_production_models.py / predict_forecast.py could not be
+syntax check. modeling/train_production_models.py / modeling/predict_forecast.py could not be
 exercised end-to-end here (xgboost/lightgbm aren't installed and this sandbox
 has no network access to install them, matching the "not run/tested" note
-already in FIXES_APPLIED.md) -- review the model_common.py / predict_forecast.py
-/ train_production_models.py diffs against your own environment before
+already in FIXES_APPLIED.md) -- review the modeling/model_common.py / modeling/predict_forecast.py
+/ modeling/train_production_models.py diffs against your own environment before
 merging, the same way FIXES_APPLIED.md asked for the database-touching changes.
 
 ## New shared helpers
 
-**`io_utils.py`** (repo root) -- `read_csv_checked()` and `DataFileError`.
+**`modeling/io_utils.py`** (repo root) -- `read_csv_checked()` and `DataFileError`.
 Every CSV read in the feature pipeline goes through this now. Replaces
 whatever pandas/the OS happened to raise (`FileNotFoundError`,
 `EmptyDataError`, `ParserError`, a bare `ValueError` from a bad
@@ -34,16 +34,16 @@ it just sees fewer spurious failures.
 
 ## Feature-building pipeline
 
-- **`era5_inputs.py`, `cams_inputs.py`, `fire_inputs.py`**: every
+- **`modeling/era5_inputs.py`, `modeling/cams_inputs.py`, `modeling/fire_inputs.py`**: every
   `pd.read_csv()` replaced with `read_csv_checked()` plus an explicit
   required-columns list per file (surface/levels6/levels12/CAMS/fire). The
-  optional `*_daily_ist.csv`/`era5_daily_features.csv` consistency checks
+  optional `*_daily_ist.csv`/`data/processed/era5/era5_daily_features.csv` consistency checks
   are wrapped so a corrupt or unreadable check-file prints a warning and is
   skipped instead of crashing the whole build over a file that was only
   ever a sanity check. `era5_inputs.build_era5_daily()` now wraps each of
   its three sub-builders so a failure says which of surface/6h-levels/
   12h-levels broke.
-- **`build_features.py`**: `load_station_data()` validates `timestamp` /
+- **`modeling/build_features.py`**: `load_station_data()` validates `timestamp` /
   `station` are present and that at least one pollutant/weather column
   exists, instead of failing deep inside the per-station reindex loop.
   `load_external()` wraps each of ERA5/CAMS/fire with context on which one
@@ -54,11 +54,11 @@ it just sees fewer spurious failures.
 
 ## Model training / prediction
 
-- **`model_common.py`**: the module-level load of `daily_features.csv`,
+- **`modeling/model_common.py`**: the module-level load of `daily_features.csv`,
   `targets.json`, and `feature_list.txt` (previously three unguarded calls
-  at import time -- the first thing that broke if `build_features.py`
+  at import time -- the first thing that broke if `modeling/build_features.py`
   hadn't been run yet) now raises a clear `FileNotFoundError` naming the
-  missing file and telling you to run `build_features.py`, and separately
+  missing file and telling you to run `modeling/build_features.py`, and separately
   validates the files aren't empty, that `d_AQI` exists, and that
   `feature_list.txt`'s entries actually match columns in the loaded table
   (catches the two files coming from different, out-of-sync builds).
@@ -70,17 +70,17 @@ it just sees fewer spurious failures.
   horizon/row-count context. `predict_latest()` rejects an empty `pipes`
   dict and an empty `latest` slice instead of producing a confusing
   downstream `.predict()` failure or an empty forecast with no warning.
-- **`predict_forecast.py`**: `load_pipeline()` now also catches a
+- **`modeling/predict_forecast.py`**: `load_pipeline()` now also catches a
   corrupted/incompatible `.joblib` file (not just "file missing").
   `forecast_target()` raises clearly if an ensemble has zero nonzero-weight
   members (instead of dividing by a zero weight sum later), and the
   `oof_band.csv` read is wrapped so a corrupt band file degrades to the
   existing "zero-width band" fallback instead of crashing. The final CSV/
   JSON writes are wrapped for disk/permission errors, and `__main__` prints
-  a one-line "predict_forecast.py failed: ..." before re-raising so the
+  a one-line "modeling/predict_forecast.py failed: ..." before re-raising so the
   GitHub Actions log shows the cause immediately.
-- **`train_production_models.py`**: same zero-nonzero-weight-members guard
-  as `predict_forecast.py`, plus the per-target model directory creation
+- **`modeling/train_production_models.py`**: same zero-nonzero-weight-members guard
+  as `modeling/predict_forecast.py`, plus the per-target model directory creation
   and each `joblib.dump()` are now wrapped for clear `OSError` messages.
   (Its outer try/except that logs failures to `ingestion_log` and
   re-raises was already in place and is unchanged.)

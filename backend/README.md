@@ -3,7 +3,7 @@
 A thin, **read-only** FastAPI layer over the files the pipeline already produces
 (`outputs/`, `features/`, `params/`). It never calls `.fit()` or `.predict()` itself --
 see `app/data_loader.py`'s docstring for why it deliberately avoids importing
-`model_common.py`.
+`modeling/model_common.py`.
 
 ## Run it
 

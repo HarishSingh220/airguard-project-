@@ -8,7 +8,7 @@ This package was assembled from `AirGuard-updated-project-with-actions.zip` and 
 - FastAPI backend and React/Vite frontend.
 - The four supplied GitHub Actions workflows: `ingest.yml`, `ingest_cpcb.yml`, `rebuild_forecast.yml`, `retrain_model.yml`.
 - All five fixed production target parameter JSONs and five fixed ensemble weight JSONs.
-- Historical input CSVs under `aqi_data_delhi/`, ERA5/CAMS/FIRMS files, generated `final_delhi_dataset.csv`, and generated `features/` metadata.
+- Historical input CSVs under `data/raw/stations/aqi_data_delhi/`, ERA5/CAMS/FIRMS files, generated `data/processed/stations/final_delhi_dataset.csv`, and generated `features/` metadata.
 - `.env.example`, `.gitignore`, MLflow guide and final verification report.
 
 ## Not included / must be restored from your local machine or hosted services
@@ -25,11 +25,11 @@ The historical station dataset ends on 2025-12-31. Building features from the bu
 
 ## Recreate local data
 
-The final cell in `data_preprosessing.ipynb` now validates and exports `final_delhi_dataset.csv` from the 20 CSVs under `aqi_data_delhi/`:
+The final cell in `data_preprosessing.ipynb` now validates and exports `data/processed/stations/final_delhi_dataset.csv` from the 20 CSVs under `data/raw/stations/aqi_data_delhi/`:
 
 ```powershell
 jupyter nbconvert --to notebook --execute --inplace data_preprosessing.ipynb
-python build_features.py
+python modeling/build_features.py
 ```
 
-`final_delhi_dataset.csv` is gitignored on purpose. It is included in this ZIP as a local migration input but should not be committed to Git unless you intentionally change the repository data policy.
+`data/processed/stations/final_delhi_dataset.csv` is gitignored on purpose. It is included in this ZIP as a local migration input but should not be committed to Git unless you intentionally change the repository data policy.

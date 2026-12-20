@@ -3,9 +3,9 @@ era5_inputs.py
 Daily ERA5 meteorology for Delhi, built from three CSVs (all timestamps are IST,
 labelled at :30, e.g. 05:30 = 00:00 UTC):
 
-    era5_surface_hourly_ist.csv         hourly surface and derived boundary-layer fields
-    era5_pressure_levels_6h_ist.csv     6-hourly, 13 levels (50-1000 hPa): t, u, v, r, q, w
-    era5_pressure_levels_12h_ist.csv    12-hourly, 4 grid points around Delhi, 700/800/900 hPa
+    data/processed/era5/era5_surface_hourly_ist.csv         hourly surface and derived boundary-layer fields
+    data/processed/era5/era5_pressure_levels_6h_ist.csv     6-hourly, 13 levels (50-1000 hPa): t, u, v, r, q, w
+    data/processed/era5/era5_pressure_levels_12h_ist.csv    12-hourly, 4 grid points around Delhi, 700/800/900 hPa
 
 Everything returned here is a SAME-DAY value for each IST calendar day. build_features.py
 lags every column before it is used, so nothing from day t reaches a forecast of day t
@@ -19,7 +19,7 @@ Conventions
 * 1000 hPa is usually below Delhi's surface (mean surface pressure is about 983 hPa), so
   no feature uses the 1000 hPa level.
 * era5_inv_strength is identical to era5_inv_surface in the supplied file and is not used.
-* era5_daily_features.csv is an exact daily aggregate of the hourly file; it is used only
+* data/processed/era5/era5_daily_features.csv is an exact daily aggregate of the hourly file; it is used only
   as a consistency check, not as a second source.
 """
 from pathlib import Path
@@ -29,10 +29,10 @@ import pandas as pd
 
 from io_utils import read_csv_checked
 
-SURFACE_CSV = Path("era5_surface_hourly_ist.csv")
-LEVELS_6H_CSV = Path("era5_pressure_levels_6h_ist.csv")
-LEVELS_12H_CSV = Path("era5_pressure_levels_12h_ist.csv")
-DAILY_CHECK_CSV = Path("era5_daily_features.csv")
+SURFACE_CSV = Path("data/processed/era5/era5_surface_hourly_ist.csv")
+LEVELS_6H_CSV = Path("data/processed/era5/era5_pressure_levels_6h_ist.csv")
+LEVELS_12H_CSV = Path("data/processed/era5/era5_pressure_levels_12h_ist.csv")
+DAILY_CHECK_CSV = Path("data/processed/era5/era5_daily_features.csv")
 
 DELHI_LAT = 28.6
 MIN_SURFACE_HOURS = 12      # require at least half a day's hourly coverage for daily surface features
@@ -223,7 +223,7 @@ def levels12_daily(path=LEVELS_12H_CSV):
 # 4. Combine
 # ---------------------------------------------------------------------------
 def _check_against_daily_file(surface):
-    """era5_daily_features.csv is an exact aggregate of the hourly file. A mismatch means
+    """data/processed/era5/era5_daily_features.csv is an exact aggregate of the hourly file. A mismatch means
     the two files come from different downloads, so say so loudly."""
     if not DAILY_CHECK_CSV.exists():
         return

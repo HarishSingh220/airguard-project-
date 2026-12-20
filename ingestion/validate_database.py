@@ -41,7 +41,7 @@ def main():
         raise SystemExit(
             "Database preflight failed: required historical tables are empty: "
             + ", ".join(empty)
-            + ". Generate final_delhi_dataset.csv from data_preprosessing.ipynb, "
+            + ". Generate data/processed/stations/final_delhi_dataset.csv from data_preprosessing.ipynb, "
               "ensure the ERA5/CAMS historical CSVs are present, then run "
               "`python ingestion/migrate_historical.py --yes` once."
         )
