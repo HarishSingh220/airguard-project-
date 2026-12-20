@@ -75,8 +75,11 @@ POLLUTANT_MAP = {
 assert all(k == k.upper() for k in POLLUTANT_MAP), "POLLUTANT_MAP keys must be upper-case"
 
 
-def _fetch_pages(filter_field=None, filter_value=None):
-    url = request_url()
+def _fetch_pages(
+    filter_field=None, filter_value=None, *, url=None, timeout=30,
+    max_attempts=8, backoff=10.0,
+):
+    url = url or request_url()
     records, offset = [], 0
     last_payload = {}
     while True:
@@ -86,7 +89,8 @@ def _fetch_pages(filter_field=None, filter_value=None):
         if filter_field and filter_value:
             params[f"filters[{filter_field}]"] = filter_value
         resp = get_with_retry(
-            url, params=params, timeout=30, max_attempts=8, backoff=10.0,
+            url, params=params, timeout=timeout,
+            max_attempts=max_attempts, backoff=backoff,
         )
         resp.raise_for_status()
         try:
@@ -154,21 +158,42 @@ def fetch_all_records(state="Delhi"):
 
 
 def diagnose_filters(state="Delhi"):
-    """Compare CPCB filter variants without opening a database connection."""
-    print(f"CPCB filter diagnostic via {'proxy' if CPCB_PROXY_URL else 'direct API'}")
-    for field in ("state", "State", "city", None):
-        label = f"filters[{field}]={state}" if field else "unfiltered"
-        records, payload = _fetch_pages(field, state) if field else _fetch_pages()
-        stations = sorted({(r.get("station") or "").strip() for r in records})
-        print({
-            "query": label,
-            "status": payload.get("status"),
-            "total": payload.get("total"),
-            "count": payload.get("count"),
-            "records_fetched": len(records),
-            "station_count": len(stations),
-            "station_sample": stations[:12],
-        })
+    """Compare filter variants over proxy and direct paths, without DB access."""
+    routes = []
+    if CPCB_PROXY_URL:
+        routes.append(("proxy", request_url()))
+    routes.append(("direct", DIRECT_URL))
+
+    for route_name, url in routes:
+        for field in ("state", "State", "city", None):
+            label = f"filters[{field}]={state}" if field else "unfiltered"
+            try:
+                # Diagnostics should be quick and must not retry an unreachable
+                # direct API host for minutes; production ingestion keeps its
+                # existing retry policy.
+                records, payload = _fetch_pages(
+                    field, state, url=url, timeout=8, max_attempts=1, backoff=0,
+                ) if field else _fetch_pages(
+                    url=url, timeout=8, max_attempts=1, backoff=0,
+                )
+                stations = sorted({(r.get("station") or "").strip() for r in records})
+                print({
+                    "route": route_name,
+                    "query": label,
+                    "status": payload.get("status"),
+                    "total": payload.get("total"),
+                    "count": payload.get("count"),
+                    "records_fetched": len(records),
+                    "station_count": len(stations),
+                    "station_sample": stations[:12],
+                })
+            except Exception as exc:
+                print({
+                    "route": route_name,
+                    "query": label,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:240],
+                })
 
 
 def parse_timestamp(s):
